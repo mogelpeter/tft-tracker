@@ -1,110 +1,132 @@
-# TFT Tracker Discord Bot
+# TFT Tracker Docker Setup Fixes
 
-A Discord bot that tracks Teamfight Tactics (TFT) players and notifies your server when they start a game, finish a game, and displays their results.
+Based on the issues we've identified with the Docker setup, I'll provide fixes to ensure your TFT Tracker project works correctly. Let's incorporate these changes into your project.
 
-## Features
+## 1. Updated README.md section on Docker commands
 
-- Track TFT summoners across multiple regions
-- Receive real-time notifications when tracked players start a game
-- Get detailed match results when players finish a game
-- Admin commands to manage tracked summoners
-- Support for different queue types (Ranked, Hyper Roll, Double Up)
+Add this section to your README.md to clarify the correct commands:
 
-## Requirements
+```markdown
+## Docker Setup and Commands
 
-- Docker and Docker Compose
-- Riot Games API Key
-- Discord Bot Token
+### Important Note About Service Names
+In this project's docker-compose.yml, the service names are `tft_tracker` and `redis`, which create containers named `tft_tracker_bot` and `tft_tracker_redis` respectively.
 
-## Setup
-
-### 1. Clone the repository
+### Common Commands
+Always use the **service name** (not container name) in docker-compose commands:
 
 ```bash
-git clone https://github.com/yourusername/tft-tracker.git
-cd tft-tracker
+# Start the containers in detached mode
+docker-compose up -d
+
+# Install dependencies (must be done before first run)
+docker-compose run --rm tft_tracker mix deps.get
+
+# Run interactive Elixir shell for development
+docker-compose run --rm tft_tracker iex -S mix
+
+# View logs
+docker-compose logs tft_tracker
+
+# Stop all containers
+docker-compose down
 ```
 
-### 2. Create a `.env` file
-
-Create a `.env` file in the root directory with the following variables:
-
+If the bot fails to start, check the logs for details: `docker-compose logs tft_tracker`
 ```
-RIOT_API_KEY=your_riot_api_key
-DISCORD_BOT_TOKEN=your_discord_bot_token
+
+## 2. Initial Setup Script
+
+Create a file called `setup.sh` in your project root to simplify the first-time setup:
+
+```bash
+#!/bin/bash
+
+echo "TFT Tracker - Initial Setup Script"
+echo "=================================="
+
+# Check for .env file
+if [ ! -f .env ]; then
+  echo "Creating .env file template..."
+  cat > .env << EOL
+RIOT_API_KEY=your_riot_api_key_here
+DISCORD_BOT_TOKEN=your_discord_bot_token_here
 REDIS_HOST=redis
 REDIS_PORT=6379
-```
+EOL
+  echo "Please edit .env file with your actual API keys before proceeding."
+  exit 1
+fi
 
-Replace `your_riot_api_key` with your Riot Games API key and `your_discord_bot_token` with your Discord bot token.
-
-### 3. Install dependencies
-
-```bash
-docker-compose run --rm tft_tracker_bot mix deps.get
-```
-
-### 4. Start the bot
-
-```bash
+# Start containers
+echo "Starting containers..."
 docker-compose up -d
+
+# Install dependencies
+echo "Installing dependencies..."
+docker-compose run --rm tft_tracker mix deps.get
+
+echo "Setup complete! You can now interact with the bot using:"
+echo "docker-compose run --rm tft_tracker iex -S mix"
 ```
 
-## Discord Commands
+Make it executable with: `chmod +x setup.sh`
 
-The bot uses slash commands for interacting with it:
+## 3. Add a Troubleshooting Document
 
-- `/set_channel` - Sets the current channel as the bot's alert posting channel
-- `/track game_name:name tag_line:tag platform:region` - Register and start tracking a TFT summoner
-  - Example: `/track game_name:PlayerName tag_line:EUW platform:EUW`
-- `/untrack` - Displays all tracked summoners on the server (admin only)
-- `/untrack index:number` - Removes a summoner from tracking by index (admin only)
+Create a file called `TROUBLESHOOTING.md` in your project:
 
-## How it works
+```markdown
+# TFT Tracker Troubleshooting Guide
 
-1. Set up a channel for the bot to post alerts using `/set_channel`
-2. Add players to track using the `/track` command
-3. The bot will notify your server when tracked players:
-   - Start a TFT game
-   - Finish a TFT game (with detailed results)
+## Common Issues and Solutions
 
-## Regions Supported
+### "No such service" errors
 
-- BR (Brazil)
-- EUNE (Europe Nordic & East)
-- EUW (Europe West)
-- JP (Japan)
-- KR (Korea)
-- LA1 (Latin America North)
-- LA2 (Latin America South)
-- NA (North America)
-- OCE (Oceania)
-- TR (Turkey)
-- RU (Russia)
+If you see errors like "no such service: tft_tracker_bot", you're using the container name instead of the service name.
 
-## Development
-
-### Project Structure
-
-- `lib/commands/` - Discord slash commands
-- `lib/embeds/` - Discord message embeds
-- `lib/summoner/` - Summoner tracking and monitoring logic
-- `lib/types/` - Data type definitions
-
-### Running in development mode
-
-To run the bot in development mode with interactive shell:
-
-```bash
+**Incorrect:**
+```
 docker-compose run --rm tft_tracker_bot iex -S mix
 ```
 
-## Troubleshooting
+**Correct:**
+```
+docker-compose run --rm tft_tracker iex -S mix
+```
 
-- Make sure your Discord bot has the proper permissions (Send Messages, Embed Links)
-- Ensure your Riot API key is valid and has the necessary permissions
-- Check the logs for any errors using `docker-compose logs -f`
+### Missing dependencies
 
-## License
+If you see errors about missing dependencies (Hex packages):
 
-[MIT License](LICENSE)
+```
+docker-compose run --rm tft_tracker mix deps.get
+```
+
+### Bot crashes on startup
+
+1. Check environment variables in `.env`
+2. Verify Redis connection (REDIS_HOST should be `redis`)
+3. Check logs: `docker-compose logs tft_tracker`
+
+### Container won't build
+
+Try rebuilding without cache:
+```
+docker-compose build --no-cache
+docker-compose up -d
+```
+
+## Docker Commands Quick Reference
+
+| Task | Command |
+|------|---------|
+| Start services | `docker-compose up -d` |
+| Stop services | `docker-compose down` |
+| View logs | `docker-compose logs tft_tracker` |
+| Install dependencies | `docker-compose run --rm tft_tracker mix deps.get` |
+| Interactive shell | `docker-compose run --rm tft_tracker iex -S mix` |
+| Rebuild container | `docker-compose build --no-cache` |
+```
+
+These additions will help ensure users understand the correct service names and commands for the TFT Tracker project, preventing the issues you encountered.
