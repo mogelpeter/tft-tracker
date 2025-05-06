@@ -1,1 +1,63 @@
+# Elixir build artifacts
+/_build/
+/deps/
+/.elixir_ls/
+erl_crash.dump
+*.ez
+*.beam
+/.fetch
+
+# Environment files
 .env
+.env.*
+!.env.template
+
+# Redis data
+/redis-volume/
+/redis/
+dump.rdb
+
+# Logs
+/log/
+*.log
+/logs/
+
+# Runtime files
+/.mix/
+/releases/
+/priv/static/
+/priv/generated/
+/cover/
+/.hex/
+/.config/
+/.cache/
+
+# Temporary files
+/tmp/
+*.tmp
+.DS_Store
+Thumbs.db
+
+# Docker related
+/.docker/
+docker-compose.override.yml
+
+# Potential editor/IDE files
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# Nostrum/Discord bot runtime files
+/nostrum-*/
+/nostrum_cache/
+
+# Application specific cached data
+/summoner_data/
+/match_history/
+/tft_data_cache/
+
+# Debug files
+*.stackdump
+.elixir_ls/
