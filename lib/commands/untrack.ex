@@ -45,11 +45,13 @@ defmodule Tft_tracker.Commands.Untrack do
       # Check if a summoner was specified or just showing the list
       response = case options do
         %{"summoner" => summoner_puuid} ->
-          # Check if this summoner belongs to the user
-          if summoner_puuid in user_summoners do
+          # Double-check: verify the summoner belongs to the user and get owner info
+          owner_id = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_owner, summoner_puuid, guild_id})
+
+          if owner_id == user_id do
             untrack_summoner(summoner_puuid, guild_id)
           else
-            # Summoner doesn't belong to this user
+            # Summoner doesn't belong to this user - more secure check
             embed = create_error_embed("You can only remove summoners that you are tracking.")
             [embeds: [embed]]
           end

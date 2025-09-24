@@ -208,6 +208,252 @@ tft-tracker/
 
 This project is licensed under the MIT License.
 
+## Linux Server Deployment Tutorial
+
+### Step-by-Step Guide for Ubuntu/Debian Servers
+
+This tutorial will walk you through deploying the TFT Tracker bot on a Linux server.
+
+#### Prerequisites
+
+- Ubuntu 20.04+ or Debian 10+ server with sudo access
+- Minimum 1GB RAM, 10GB disk space
+- Internet connection
+
+#### 1. Initial Server Setup
+
+```bash
+# Update system packages
+sudo apt update && sudo apt upgrade -y
+
+# Install required packages
+sudo apt install -y git curl wget unzip
+
+# Create a dedicated user for the bot (optional but recommended)
+sudo useradd -m -s /bin/bash tfttracker
+sudo usermod -aG sudo tfttracker
+sudo su - tfttracker
+```
+
+#### 2. Install Docker and Docker Compose
+
+```bash
+# Install Docker
+curl -fsSL https://get.docker.com -o get-docker.sh
+sudo sh get-docker.sh
+
+# Add current user to docker group
+sudo usermod -aG docker $USER
+
+# Install Docker Compose
+sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+sudo chmod +x /usr/local/bin/docker-compose
+
+# Verify installations
+docker --version
+docker-compose --version
+
+# Log out and back in to apply group changes
+exit
+sudo su - tfttracker
+```
+
+#### 3. Clone and Setup the Project
+
+```bash
+# Clone the repository
+git clone https://github.com/your-username/tft-tracker.git
+cd tft-tracker
+
+# Create environment file
+cp .env.example .env
+```
+
+#### 4. Configure Environment Variables
+
+Edit the `.env` file with your credentials:
+
+```bash
+nano .env
+```
+
+Add your API keys:
+```env
+RIOT_API_KEY=RGAPI-your-riot-api-key-here
+DISCORD_BOT_TOKEN=your-discord-bot-token-here
+REDIS_HOST=redis
+REDIS_PORT=6379
+```
+
+**Get your API keys:**
+- **Discord Bot Token**: https://discord.com/developers/applications
+- **Riot API Key**: https://developer.riotgames.com/
+
+#### 5. Deploy the Bot
+
+```bash
+# Build and start containers
+docker-compose up -d
+
+# Check container status
+docker-compose ps
+
+# View logs
+docker-compose logs -f tft_tracker
+```
+
+#### 6. Configure Firewall (if using UFW)
+
+```bash
+# Allow SSH (if not already done)
+sudo ufw allow ssh
+
+# Allow Redis port (only from localhost)
+sudo ufw allow from 127.0.0.1 to any port 6379
+
+# Enable firewall
+sudo ufw enable
+```
+
+#### 7. Setup Auto-restart on Boot
+
+Create a systemd service:
+
+```bash
+sudo nano /etc/systemd/system/tft-tracker.service
+```
+
+Add the following content (replace `/home/tfttracker/tft-tracker` with your actual path):
+
+```ini
+[Unit]
+Description=TFT Tracker Discord Bot
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=tfttracker
+WorkingDirectory=/home/tfttracker/tft-tracker
+ExecStart=/usr/local/bin/docker-compose up -d
+ExecStop=/usr/local/bin/docker-compose down
+TimeoutStartSec=0
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Enable and start the service:
+
+```bash
+sudo systemctl enable tft-tracker.service
+sudo systemctl start tft-tracker.service
+```
+
+#### 8. Monitoring and Maintenance
+
+**Check bot status:**
+```bash
+cd /home/tfttracker/tft-tracker
+docker-compose ps
+docker-compose logs -f tft_tracker
+```
+
+**Update the bot:**
+```bash
+cd /home/tfttracker/tft-tracker
+git pull origin main
+docker-compose down
+docker-compose up -d --build
+```
+
+**Backup Redis data:**
+```bash
+# Create backup
+docker-compose exec redis redis-cli BGSAVE
+docker cp tft_tracker_redis:/data/dump.rdb ./backup-$(date +%Y%m%d).rdb
+
+# Restore backup (stop container first)
+docker-compose down
+cp backup-YYYYMMDD.rdb redis-volume/dump.rdb
+docker-compose up -d
+```
+
+#### 9. Troubleshooting
+
+**Container won't start:**
+```bash
+# Check logs
+docker-compose logs tft_tracker
+
+# Rebuild from scratch
+docker-compose down
+docker-compose build --no-cache
+docker-compose up -d
+```
+
+**Bot not responding in Discord:**
+1. Check Discord bot token in `.env`
+2. Verify bot has necessary permissions in your Discord server
+3. Check if bot is online in Discord
+
+**API errors (403/401):**
+1. Check Riot API key in `.env`
+2. Ensure API key hasn't expired (personal keys expire every 24h)
+3. Consider getting a Production API key for permanent deployment
+
+**Memory issues:**
+```bash
+# Check resource usage
+docker stats
+
+# Increase swap if needed
+sudo fallocate -l 2G /swapfile
+sudo chmod 600 /swapfile
+sudo mkswap /swapfile
+sudo swapon /swapfile
+```
+
+#### 10. Security Best Practices
+
+```bash
+# Secure SSH (optional)
+sudo nano /etc/ssh/sshd_config
+# Set: PasswordAuthentication no
+# Set: PermitRootLogin no
+
+# Setup automatic security updates
+sudo apt install unattended-upgrades
+sudo dpkg-reconfigure unattended-upgrades
+
+# Regular maintenance
+echo "0 2 * * * docker system prune -f" | crontab -
+```
+
+#### 11. Domain Setup (Optional)
+
+If you want to monitor your bot via a web interface:
+
+```bash
+# Install nginx (optional, for reverse proxy)
+sudo apt install nginx
+
+# You can add a simple status page or monitoring dashboard
+```
+
+### Production Deployment Checklist
+
+- [ ] Server has adequate resources (1GB+ RAM)
+- [ ] Docker and Docker Compose installed
+- [ ] Environment variables configured
+- [ ] Firewall configured properly
+- [ ] Auto-restart service enabled
+- [ ] Backup strategy in place
+- [ ] Monitoring set up
+- [ ] Production Riot API key obtained
+- [ ] Discord bot permissions verified
+
 ## Support
 
 For issues and questions, please create an issue on the GitHub repository.
