@@ -15,8 +15,6 @@ services:
     # Development: mount source code for hot reloading
     volumes:
       - .:/app
-      - /etc/localtime:/etc/localtime:ro
-      - /etc/timezone:/etc/timezone:ro
       # Exclude compiled artifacts to avoid conflicts
       - /app/_build
       - /app/deps
@@ -33,8 +31,6 @@ services:
       TZ: Europe/Berlin
     volumes:
       - redis_dev_data:/data
-      - /etc/localtime:/etc/localtime:ro
-      - /etc/timezone:/etc/timezone:ro
     networks:
       - tft_tracker_network
 

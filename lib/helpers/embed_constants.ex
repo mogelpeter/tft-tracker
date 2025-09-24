@@ -80,12 +80,11 @@ defmodule Tft_tracker.Helpers.EmbedConstants do
   end
 
   @doc """
-  Format text for URL usage (replace spaces with hyphens, remove invalid characters).
+  Format text for URL usage (replace spaces with hyphens, URL encode special characters).
   """
   def format_for_url(text) do
     text
     |> String.trim()
-    |> String.replace(" ", "-")
-    |> String.replace(~r/[^a-zA-Z0-9\-]/, "")
+    |> URI.encode(&URI.char_unreserved?/1)
   end
 end

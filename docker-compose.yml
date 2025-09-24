@@ -14,8 +14,6 @@ services:
     # Only mount specific files needed at runtime, not the entire directory
     volumes:
       - ./.env:/app/.env:ro  # Environment variables
-      - /etc/localtime:/etc/localtime:ro
-      - /etc/timezone:/etc/timezone:ro
     networks:
       - tft_tracker_network
     restart: unless-stopped
@@ -29,8 +27,6 @@ services:
       TZ: Europe/Berlin
     volumes:
       - redis_data:/data
-      - /etc/localtime:/etc/localtime:ro
-      - /etc/timezone:/etc/timezone:ro
     networks:
       - tft_tracker_network
     restart: unless-stopped
