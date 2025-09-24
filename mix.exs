@@ -27,7 +27,6 @@ defmodule Tft_tracker.MixProject do
       {:req, "~> 0.5.0"},
       {:nostrum, "~> 0.9.1"},
       {:nosedrum, git: "https://github.com/jchristgit/nosedrum"},
-      {:logger_file_backend, "~> 0.0.13"}  # Logger file backend hinzufügen
     ]
   end
 end

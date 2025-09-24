@@ -1,0 +1,46 @@
+services:
+  tft_tracker:
+    build: .
+    tty: true
+    stdin_open: true
+    container_name: tft_tracker_bot_dev
+    command: sh -c "mix deps.get && iex -S mix"
+    depends_on:
+      - redis
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      TZ: Europe/Berlin
+      MIX_ENV: dev
+    # Development: mount source code for hot reloading
+    volumes:
+      - .:/app
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+      # Exclude compiled artifacts to avoid conflicts
+      - /app/_build
+      - /app/deps
+    networks:
+      - tft_tracker_network
+    restart: unless-stopped
+
+  redis:
+    image: redis:latest
+    container_name: tft_tracker_redis_dev
+    ports:
+      - "6379:6379"
+    environment:
+      TZ: Europe/Berlin
+    volumes:
+      - redis_dev_data:/data
+      - /etc/localtime:/etc/localtime:ro
+      - /etc/timezone:/etc/timezone:ro
+    networks:
+      - tft_tracker_network
+
+networks:
+  tft_tracker_network:
+    driver: bridge
+
+volumes:
+  redis_dev_data:

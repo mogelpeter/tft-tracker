@@ -3,12 +3,7 @@ defmodule Tft_tracker.Commands.Untrack do
   @behaviour Nosedrum.ApplicationCommand
   
   import Nostrum.Struct.Embed
-  alias Nostrum.Api
-
-  # Color codes for embeds
-  @info_color 3447003    # Blue
-  @success_color 7982667 # Green 
-  @error_color 12336438  # Red/Orange
+  alias Tft_tracker.Helpers.DiscordHelpers
 
   @impl true
   def description(), do: "Untrack TFT summoners that you are tracking"
@@ -32,9 +27,9 @@ defmodule Tft_tracker.Commands.Untrack do
       embed = %Nostrum.Struct.Embed{}
         |> put_title("No tracked summoners")
         |> put_description("You are not currently tracking any summoners on this server.")
-        |> put_footer("TFT Tracker", get_bot_avatar_url())
+        |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
         |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-        |> put_color(@info_color)
+        |> put_color(DiscordHelpers.info_color())
       
       [embeds: [embed], ephemeral: true]
     else
@@ -96,9 +91,9 @@ defmodule Tft_tracker.Commands.Untrack do
     embed = %Nostrum.Struct.Embed{}
       |> put_title("TFT Tracking List")
       |> put_description(description)
-      |> put_footer("TFT Tracker", get_bot_avatar_url())
+      |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
       |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-      |> put_color(@info_color)
+      |> put_color(DiscordHelpers.info_color())
     
     [embeds: [embed]]
   end
@@ -130,9 +125,9 @@ defmodule Tft_tracker.Commands.Untrack do
     %Nostrum.Struct.Embed{}
     |> put_title("Summoner Untracked")
     |> put_description("Successfully stopped tracking \"**#{game_name}##{tag_line}**\".")
-    |> put_footer("TFT Tracker", get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_color(@success_color)
+    |> put_color(DiscordHelpers.success_color())
   end
 
   # Create embed for error
@@ -140,22 +135,11 @@ defmodule Tft_tracker.Commands.Untrack do
     %Nostrum.Struct.Embed{}
     |> put_title("Error removing summoner")
     |> put_description(reason)
-    |> put_footer("TFT Tracker", get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_color(@error_color)
+    |> put_color(DiscordHelpers.error_color())
   end
   
-  # Get bot avatar URL
-  defp get_bot_avatar_url() do
-    case Api.get_current_user() do
-      {:ok, user} ->
-        avatar_hash = user.avatar
-        user_id = user.id
-        "https://cdn.discordapp.com/avatars/#{user_id}/#{avatar_hash}.png"
-      _ ->
-        nil  # If avatar URL cannot be retrieved
-    end
-  end
 
   @impl true
   def options() do

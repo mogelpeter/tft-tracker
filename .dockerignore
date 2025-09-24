@@ -1,0 +1,25 @@
+# Ignore development files and artifacts
+_build/
+deps/
+.git/
+.gitignore
+*.md
+docker-compose*.yml
+Dockerfile*
+.dockerignore
+
+# Ignore temporary files
+*.tmp
+*.swp
+*~
+
+# Ignore OS generated files
+.DS_Store
+Thumbs.db
+
+# Ignore IDE files
+.vscode/
+.idea/
+
+# Keep .env.template but ignore .env (will be mounted separately)
+.env

@@ -7,7 +7,7 @@ defmodule Tft_tracker.RedisWorker do
   require Logger
   use GenServer
 
-  # Timeout für Redis-Operationen
+  # Timeout for Redis operations
   @redis_timeout 5000
 
   def start_link(opts) do
@@ -155,8 +155,8 @@ defmodule Tft_tracker.RedisWorker do
         ["SET", "summoner:#{puuid}:name", game_name],
         ["SET", "summoner:#{puuid}:tag", tag_line],
         ["SET", "summoner:#{puuid}:id", summoner_id],
-        ["SET", "guild:#{guild_id}:summoner:#{puuid}:owner", user_id], # Speichern des Besitzers
-        ["SADD", "guild:#{guild_id}:user:#{user_id}:summoners", puuid], # Summoners pro User in der Guild speichern
+        ["SET", "guild:#{guild_id}:summoner:#{puuid}:owner", user_id], # Store the owner
+        ["SADD", "guild:#{guild_id}:user:#{user_id}:summoners", puuid], # Store summoners per user in guild
         ["SADD", "summoners", "#{puuid}"],
         ], timeout: @redis_timeout) do
         {:ok, _} ->
@@ -178,13 +178,13 @@ defmodule Tft_tracker.RedisWorker do
     Logger.debug("Unregistering summoner #{puuid} with associated guild_id #{guild_id} and platform #{platform} ...")
 
     try do
-      # Lesen des Besitzers, bevor wir Daten löschen
+      # Read the owner before deleting data
       owner_id = Redix.command!(redix_pid, ["GET", "guild:#{guild_id}:summoner:#{puuid}:owner"], timeout: @redis_timeout)
 
       case Redix.pipeline(redix_pid, [
         ["SREM", "summoner:#{puuid}:guilds", "#{guild_id}"],
-        ["DEL", "guild:#{guild_id}:summoner:#{puuid}:owner"], # Besitzer-Verbindung löschen
-        ["SREM", "guild:#{guild_id}:user:#{owner_id}:summoners", puuid], # Aus der Liste des Benutzers entfernen
+        ["DEL", "guild:#{guild_id}:summoner:#{puuid}:owner"], # Delete owner connection
+        ["SREM", "guild:#{guild_id}:user:#{owner_id}:summoners", puuid], # Remove from user's list
         ], timeout: @redis_timeout) do
         {:ok, _} ->
           Logger.info("Successfuly removed guild_id #{guild_id} for summoner #{puuid}")

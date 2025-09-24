@@ -7,25 +7,7 @@ defmodule Tft_tracker.Embeds.ResultGame do
   alias Tft_tracker.Types.Platforms
   alias Tft_tracker.Types.Queues
   alias Tft_tracker.Types.Placement
-
-  @profile_icon_url "https://ddragon.leagueoflegends.com/cdn/14.13.1/img/profileicon/"
-  # Lolchess Profile URL instead of tracker.gg
-  @lolchess_profile_url "https://lolchess.gg/profile"
-
-  # Rank Emojis - Using Discord custom emoji IDs
-  @rank_emojis %{
-    "IRON" => "<:iron:1348063613973069864>",
-    "BRONZE" => "<:bronze:1348063612786311289>",
-    "SILVER" => "<:silver:1348063617030819963>",
-    "GOLD" => "<:gold:1348063611293143253>",
-    "PLATINUM" => "<:platinum:1348063615474864159>",
-    "EMERALD" => "<:emerald:1348065041504796703>",
-    "DIAMOND" => "<:diamond:1348063610152157195>",
-    "MASTER" => "<:master:1348063619904049152>",
-    "GRANDMASTER" => "<:grandmaster:1348063622470832140>",
-    "CHALLENGER" => "<:challenger:1348063621112004730>",
-    "UNRANKED" => ":grey_question:"
-  }
+  alias Tft_tracker.Helpers.EmbedConstants
 
   @spec create_embed(
           Platforms.t(),
@@ -53,17 +35,17 @@ defmodule Tft_tracker.Embeds.ResultGame do
     platform_str = get_lolchess_platform(platform)
     
     # Extract current set from game_result_data
-    set_number = game_result_data.set_number || "14" # Fallback to Set 14 if not available
+    set_number = game_result_data.set_number || EmbedConstants.current_set()
     set_number_short = set_number |> to_string() |> String.replace_prefix("", "set")
     
     # Extract base name and tag for URL
-    {base_name, tag} = extract_name_and_tag(game_name, tag_line)
+    {base_name, tag} = EmbedConstants.extract_name_and_tag(game_name, tag_line)
     
     # Create lolchess.gg URL with proper format
     lolchess_url = if tag != nil do
-      "#{@lolchess_profile_url}/#{platform_str}/#{base_name}-#{tag}/#{set_number_short}"
+      "#{EmbedConstants.lolchess_profile_url()}/#{platform_str}/#{base_name}-#{tag}/#{set_number_short}"
     else
-      "#{@lolchess_profile_url}/#{platform_str}/#{base_name}/#{set_number_short}"
+      "#{EmbedConstants.lolchess_profile_url()}/#{platform_str}/#{base_name}/#{set_number_short}"
     end
     
     # Create base embed
@@ -71,7 +53,7 @@ defmodule Tft_tracker.Embeds.ResultGame do
     |> put_author("Game Results", "", Queues.get_queue_logo_url(game_result_data.queue_id))
     |> put_title("#{get_result_title(game_result_data.placement, game_result_data.queue_id)}")
     |> put_url(lolchess_url) # Lolchess URL instead of tracker.gg
-    |> put_thumbnail("#{@profile_icon_url}#{icon_id}.png")
+    |> put_thumbnail("#{EmbedConstants.profile_icon_url()}#{icon_id}.png")
     |> put_description(get_result_description(game_name, game_result_data.placement, game_result_data.queue_id))
     
     # First row of fields: Queue, Gold, Rounds
@@ -94,7 +76,7 @@ defmodule Tft_tracker.Embeds.ResultGame do
     
     # Show rank information with emoji if available
     embed = if game_result_data.rank_tier do
-      rank_emoji = @rank_emojis[game_result_data.rank_tier] || @rank_emojis["UNRANKED"]
+      rank_emoji = EmbedConstants.rank_emoji(game_result_data.rank_tier)
       rank_text = "#{rank_emoji} #{game_result_data.rank_tier} #{game_result_data.rank_division} (#{game_result_data.lp} LP)"
       put_field(embed, "Rank", rank_text, true)
     else
@@ -128,31 +110,7 @@ defmodule Tft_tracker.Embeds.ResultGame do
 
   # Convert platform to lolchess.gg format
   defp get_lolchess_platform(platform) do
-    platform_str = to_string(platform)
-    # Remove numeric parts (e.g. euw1 -> euw)
-    Regex.replace(~r/\d+$/, platform_str, "")
-  end
-  
-  # Extract base name and tag for URL
-  defp extract_name_and_tag(game_name, tag_line) do
-    # If we have a tag_line parameter, use it
-    if tag_line do
-      {format_for_url(game_name), format_for_url(tag_line)}
-    else
-      # Otherwise, check if game_name contains a tag
-      case String.split(game_name, "#", parts: 2) do
-        [name, tag] -> {format_for_url(name), format_for_url(tag)}
-        [name] -> {format_for_url(name), nil}
-      end
-    end
-  end
-  
-  # Format player name for URL
-  defp format_for_url(text) do
-    text
-    |> String.trim()
-    |> String.replace(" ", "-") # Spaces to hyphens
-    |> String.replace(~r/[^a-zA-Z0-9\-]/, "") # Remove invalid URL characters
+    EmbedConstants.get_lolchess_platform(platform)
   end
 
   @spec get_result_title(Placement.t(), Queues.t()) :: String.t()

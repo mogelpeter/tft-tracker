@@ -88,16 +88,16 @@ defmodule Tft_tracker.SummonerResultWorker do
     Process.send_after(self(), :poll, 1000)
   end
   
-  # Ruft die aktuellen Rangdaten des Spielers ab spezifisch für die Queue
-  defp get_current_rank(summoner_id, platform, queue_id) do
-    if summoner_id && platform do
-      case HttpClient.get_summoner_rank(summoner_id, String.to_atom(platform), queue_id) do
+  # Retrieve current rank data for the player specific to the queue
+  defp get_current_rank(puuid, platform, queue_id) do
+    if puuid && platform do
+      case HttpClient.get_summoner_rank(puuid, String.to_atom(platform), queue_id) do
         {:ok, rank_data} ->
-          # Wir speichern nicht im Redis, da wir immer den queue-spezifischen Rang abrufen wollen
+          # We don't save to Redis as we always want to fetch queue-specific rank
           rank_data
-        _ -> 
-          # Wenn kein queue-spezifischer Rang gefunden wurde, versuchen wir den Standard-Rang
-          case HttpClient.get_summoner_rank(summoner_id, String.to_atom(platform)) do
+        _ ->
+          # If no queue-specific rank found, try the default rank
+          case HttpClient.get_summoner_rank(puuid, String.to_atom(platform)) do
             {:ok, rank_data} -> rank_data
             _ -> nil
           end
@@ -108,7 +108,7 @@ defmodule Tft_tracker.SummonerResultWorker do
   end
 
   @spec fetch_game_results(String.t(), String.t(), String.t(), String.t(), String.t(), map(), integer() | nil) :: :not_found | nil
-defp fetch_game_results(game_id, platform, puuid, summoner_id, icon_id, pregame_rank, queue_id) do
+defp fetch_game_results(game_id, platform, puuid, _summoner_id, icon_id, pregame_rank, queue_id) do
   Logger.debug("Fetching results for game #{game_id}... ")
   case HttpClient.get_match_result(game_id, String.to_atom(platform)) do
     :not_found ->
@@ -118,9 +118,9 @@ defp fetch_game_results(game_id, platform, puuid, summoner_id, icon_id, pregame_
       Logger.debug("Successfully got game #{game_id} results!")
       game_results = GameResults.parse_from_body_response(body, puuid)
       
-      # Neue Rangdaten abrufen - mit Verzögerung, da Riot API manchmal verzögert aktualisiert
-      Process.sleep(2000)  # 2 Sekunden warten vor dem Abrufen neuer Rangdaten
-      current_rank = get_current_rank(summoner_id, platform, queue_id)
+      # Retrieve new rank data - with delay as Riot API sometimes updates with delay
+      Process.sleep(2000)  # Wait 2 seconds before fetching new rank data
+      current_rank = get_current_rank(puuid, platform, queue_id)
       
       # Log original and current rank data for debugging
       if pregame_rank do

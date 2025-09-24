@@ -4,11 +4,8 @@ defmodule Tft_tracker.Commands.Track do
 
   import Nostrum.Struct.Embed
   alias Tft_tracker.SummonerVerifier
+  alias Tft_tracker.Helpers.DiscordHelpers
   alias Nostrum.Api
-
-  # Color codes for embeds
-  @success_color 7982667   # Green for success
-  @error_color 12336438    # Red/Orange for error
 
   @impl true
   def description(), do: "Register and start tracking a TFT summoner from his Riot ID"
@@ -96,35 +93,7 @@ defmodule Tft_tracker.Commands.Track do
 
   # Check if user has admin permissions
   defp is_admin?(interaction) do
-    admin_permission = 0x8  # Bitflag for Administrator permission (8 decimal)
-    
-    case interaction.member do
-      %{roles: member_roles, user_id: user_id} ->
-        # Check if user is guild owner
-        is_guild_owner? = case Api.get_guild(interaction.guild_id) do
-          {:ok, guild} -> guild.owner_id == user_id
-          _ -> false
-        end
-        
-        # Check if user has admin roles
-        has_admin_role? = case Api.get_guild_roles(interaction.guild_id) do
-          {:ok, guild_roles} ->
-            # Find user's roles
-            user_roles = Enum.filter(guild_roles, fn role ->
-              "#{role.id}" in Enum.map(member_roles, &"#{&1}")
-            end)
-            
-            # Check if any role has admin permissions
-            Enum.any?(user_roles, fn role ->
-              import Bitwise
-              (role.permissions &&& admin_permission) != 0
-            end)
-          _ -> false
-        end
-        
-        is_guild_owner? || has_admin_role?
-      _ -> false
-    end
+    DiscordHelpers.has_admin_permission?(interaction)
   end
 
   # Create embed for processing
@@ -132,7 +101,7 @@ defmodule Tft_tracker.Commands.Track do
     %Nostrum.Struct.Embed{}
     |> put_title("Processing request...")
     |> put_description("Verifying and registering summoner \"**#{game_name}##{tag_line}**\".")
-    |> put_footer("TFT Tracker", get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
     |> put_color(0x3498DB) # Blue for processing
   end
@@ -142,9 +111,9 @@ defmodule Tft_tracker.Commands.Track do
     %Nostrum.Struct.Embed{}
     |> put_title("Tracking limit reached")
     |> put_description("You're already tracking one summoner. Please remove your current summoner with `/untrack` before adding a new one.")
-    |> put_footer("TFT Tracker", get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_color(@error_color)
+    |> put_color(DiscordHelpers.error_color())
   end
 
   # These functions must be public so SummonersManager can access them
@@ -157,9 +126,9 @@ defmodule Tft_tracker.Commands.Track do
     %Nostrum.Struct.Embed{}
     |> put_title("Summoner tracking started")
     |> put_description("Successfully started tracking \"**#{game_name}##{tag_line}**\".")
-    |> put_footer("TFT Tracker", get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_color(@success_color)
+    |> put_color(DiscordHelpers.success_color())
   end
 
   # Create embed for tracking error
@@ -170,9 +139,9 @@ defmodule Tft_tracker.Commands.Track do
     %Nostrum.Struct.Embed{}
     |> put_title("Tracking error")
     |> put_description(reason)
-    |> put_footer("TFT Tracker", get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_color(@error_color)
+    |> put_color(DiscordHelpers.error_color())
   end
 
   # Create embed when player not found
@@ -180,22 +149,11 @@ defmodule Tft_tracker.Commands.Track do
     %Nostrum.Struct.Embed{}
     |> put_title("Summoner not found")
     |> put_description("Summoner \"**#{game_name}##{tag_line}**\" was not found in **#{String.upcase(platform)}**.")
-    |> put_footer("TFT Tracker", get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_color(@error_color)
+    |> put_color(DiscordHelpers.error_color())
   end
   
-  # Get bot avatar URL
-  defp get_bot_avatar_url() do
-    case Api.get_current_user() do
-      {:ok, user} ->
-        avatar_hash = user.avatar
-        user_id = user.id
-        "https://cdn.discordapp.com/avatars/#{user_id}/#{avatar_hash}.png"
-      _ ->
-        nil  # If avatar URL cannot be retrieved
-    end
-  end
 
   @impl true
   def options() do

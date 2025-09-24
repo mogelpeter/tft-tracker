@@ -11,18 +11,18 @@ defmodule Tft_tracker.CommandHandler do
   def handle_event({:READY, data, _ws_state}), do: Consumer.Ready.handle(data)
   
   def handle_event({:INTERACTION_CREATE, interaction, _}) do
-    # Wenn es sich um einen untrack-Befehl handelt, aktualisieren wir die Befehlsregistrierung
+    # If it's an untrack command, update command registration
     if interaction.data.name == "untrack" && interaction.data.type == 1 do # CHAT_INPUT type
-      # Aufruf des CommandRegistryManager, um den Befehl zu aktualisieren
+      # Update the command registry to show current tracked summoners
       Task.start(fn ->
         Tft_tracker.CommandRegistryManager.update_untrack_command_for_user(
-          interaction.guild_id, 
+          interaction.guild_id,
           "#{interaction.user.id}"
         )
       end)
     end
-    
-    # Normales Handling durch Nosedrum fortsetzen
+
+    # Continue with normal handling via Nosedrum
     Dispatcher.handle_interaction(interaction)
   end
   

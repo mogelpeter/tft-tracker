@@ -3,12 +3,8 @@ defmodule Tft_tracker.Commands.Trackedlist do
   @behaviour Nosedrum.ApplicationCommand
   
   import Nostrum.Struct.Embed
-  import Bitwise  # Import Bitwise module for bit operations
+  alias Tft_tracker.Helpers.DiscordHelpers
   alias Nostrum.Api
-
-  # Color codes for embeds
-  @info_color 3447003    # Blue
-  @error_color 12336438  # Red/Orange
 
   @impl true
   def description(), do: "Display all tracked summoners on this server (Admin only)"
@@ -29,9 +25,9 @@ defmodule Tft_tracker.Commands.Trackedlist do
       embed = %Nostrum.Struct.Embed{}
         |> put_title("No permission")
         |> put_description("You need Administrator permissions to use this command.")
-        |> put_footer("TFT Tracker", get_bot_avatar_url())
+        |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
         |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-        |> put_color(@error_color)
+        |> put_color(DiscordHelpers.error_color())
       
       [embeds: [embed], ephemeral: true]
     end
@@ -39,34 +35,7 @@ defmodule Tft_tracker.Commands.Trackedlist do
   
   # Check if user has admin permissions
   defp has_admin_permission?(interaction) do
-    admin_permission = 0x8  # Bitflag for Administrator permission (8 decimal)
-    
-    case interaction.member do
-      %{roles: member_roles, user_id: user_id} ->
-        # Check if user is guild owner
-        is_guild_owner? = case Api.get_guild(interaction.guild_id) do
-          {:ok, guild} -> guild.owner_id == user_id
-          _ -> false
-        end
-        
-        # Check if user has admin roles
-        has_admin_role? = case Api.get_guild_roles(interaction.guild_id) do
-          {:ok, guild_roles} ->
-            # Find user's roles
-            user_roles = Enum.filter(guild_roles, fn role ->
-              "#{role.id}" in Enum.map(member_roles, &"#{&1}")
-            end)
-            
-            # Check if any role has admin permissions
-            Enum.any?(user_roles, fn role ->
-              (role.permissions &&& admin_permission) != 0
-            end)
-          _ -> false
-        end
-        
-        is_guild_owner? || has_admin_role?
-      _ -> false
-    end
+    DiscordHelpers.has_admin_permission?(interaction)
   end
   
   defp display_all_tracked_summoners(guild_id) do
@@ -139,22 +108,11 @@ defmodule Tft_tracker.Commands.Trackedlist do
     %Nostrum.Struct.Embed{}
     |> put_title("TFT Tracking Overview")
     |> put_description(description)
-    |> put_footer("TFT Tracker • #{length(tracked_summoners)} Summoners • #{unique_users} Users", get_bot_avatar_url())
+    |> put_footer("TFT Tracker • #{length(tracked_summoners)} Summoners • #{unique_users} Users", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_color(@info_color)
+    |> put_color(DiscordHelpers.info_color())
   end
   
-  # Get bot avatar URL
-  defp get_bot_avatar_url() do
-    case Api.get_current_user() do
-      {:ok, user} ->
-        avatar_hash = user.avatar
-        user_id = user.id
-        "https://cdn.discordapp.com/avatars/#{user_id}/#{avatar_hash}.png"
-      _ ->
-        nil  # If avatar URL cannot be retrieved
-    end
-  end
 
   @impl true
   def options(), do: []

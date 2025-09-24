@@ -12,13 +12,13 @@ defmodule Tft_tracker.CommandRegistryManager do
   def update_untrack_command_for_user(guild_id, user_id) do
     Logger.info("Updating untrack command for user #{user_id} in guild #{guild_id}")
     
-    # Holen der aktuellen vom Benutzer getrackten Summoners
+    # Get current tracked summoners for the user
     user_summoners = GenServer.call(Tft_tracker.RedisWorker, {:get_user_tracked_summoners, user_id, guild_id})
-    
-    # Erstellen der Auswahlmöglichkeiten für die Dropdown-Liste
+
+    # Create choices for the dropdown list
     choices = create_summoner_choices(user_summoners)
-    
-    # Erstellen der Command-Struktur mit den aktualisierten Auswahlmöglichkeiten
+
+    # Create command structure with updated choices
     command = %{
       name: "untrack",
       description: Untrack.description(),
@@ -26,7 +26,7 @@ defmodule Tft_tracker.CommandRegistryManager do
       options: [
         %{
           name: "summoner",
-          description: "Der zu entfernende Summoner",
+          description: "The summoner to remove",
           type: 3, # STRING
           required: false,
           choices: choices
@@ -34,29 +34,29 @@ defmodule Tft_tracker.CommandRegistryManager do
       ]
     }
     
-    # Command für die Guild neu registrieren
+    # Re-register command for the guild
     register_command_for_guild(command, guild_id)
   end
   
   defp create_summoner_choices(user_summoners) do
-    # Maximal 25 Choices erlaubt von Discord
+    # Maximum 25 choices allowed by Discord
     Enum.reduce(Enum.take(user_summoners, 25), [], fn puuid, acc ->
       {name, tag} = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_nametag, puuid})
       platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, puuid})
-      
+
       display_name = "#{name}##{tag} (#{String.upcase(platform)})"
-      
-      # Maximal 100 Zeichen für den Namen
+
+      # Maximum 100 characters for the name
       display_name = if String.length(display_name) > 100 do
         String.slice(display_name, 0, 97) <> "..."
       else
         display_name
       end
-      
-      # Eine Choice hinzufügen
+
+      # Add choice
       [%{name: display_name, value: puuid} | acc]
     end)
-    |> Enum.reverse() # Die neuesten zuerst
+    |> Enum.reverse() # Latest first
   end
   
   defp register_command_for_guild(command, guild_id) do

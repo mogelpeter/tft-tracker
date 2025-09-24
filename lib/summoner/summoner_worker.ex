@@ -102,23 +102,22 @@ defmodule Tft_tracker.SummonerWorker do
           game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
           Logger.debug("Preparing to send game alert for #{game_tag.game_name}##{game_tag.tag_line} to #{length(channel_ids)} channels")
           
-          # Fetch summoner rank data from Redis or API, spezifisch für die aktuelle Queue
-          summoner_id = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_id, state[:summoner_puuid]})
+          # Fetch summoner rank data from Redis or API, specific for the current queue
           platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, state[:summoner_puuid]})
           platform_atom = String.to_atom(platform)
-          
-          # Hier holen wir den Rang spezifisch für die aktuelle Queue
-          rank_data = if summoner_id && platform do
-            case HttpClient.get_summoner_rank(summoner_id, platform_atom, new_game_data.queue_id) do
-              {:ok, data} -> 
+
+          # Get rank specifically for the current queue using puuid
+          rank_data = if platform do
+            case HttpClient.get_summoner_rank(state[:summoner_puuid], platform_atom, new_game_data.queue_id) do
+              {:ok, data} ->
                 # Save current rank data with game ID to use for LP comparison when game ends
                 GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data})
                 Logger.info("Saved pre-game rank for #{state[:summoner_puuid]}: #{data["tier"]} #{data["rank"]} (#{data["leaguePoints"]} LP)")
                 data
-              _ -> 
-                # Fallback auf den Solo-Queue Rang, wenn kein spezifischer Rang gefunden wird
-                case HttpClient.get_summoner_rank(summoner_id, platform_atom) do
-                  {:ok, data} -> 
+              _ ->
+                # Fallback to Solo Queue rank if no specific rank found
+                case HttpClient.get_summoner_rank(state[:summoner_puuid], platform_atom) do
+                  {:ok, data} ->
                     # Save fallback rank data
                     GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data})
                     Logger.info("Saved fallback pre-game rank for #{state[:summoner_puuid]}: #{data["tier"]} #{data["rank"]} (#{data["leaguePoints"]} LP)")

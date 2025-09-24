@@ -5,7 +5,7 @@ defmodule Tft_tracker.HttpClient do
 
   require Logger
 
-  @api_timeout 10000  # 10 Sekunden Timeout für API-Anfragen
+  @api_timeout 10000  # 10 seconds timeout for API requests
 
   @spec get_riot_account_from_id(String.t(), String.t()) :: {:ok, String.t()} | :not_exist | {:error, String.t()}
   def get_riot_account_from_id(gameName, tagLine) do
@@ -99,8 +99,8 @@ defmodule Tft_tracker.HttpClient do
   end
 
   @spec get_summoner_rank(String.t(), Platforms.t(), integer() | nil) :: {:ok, map()} | :not_ranked | {:error, String.t()}
-  def get_summoner_rank(summoner_id, platform, queue_id \\ nil) do
-    url = "/tft/league/v1/entries/by-summoner/#{summoner_id}"
+  def get_summoner_rank(puuid, platform, queue_id \\ nil) do
+    url = "/tft/league/v1/by-puuid/#{puuid}"
     req = Req.new(
       base_url: Platforms.endpoint(platform), 
       headers: %{x_riot_token: get_api_key()},
@@ -111,22 +111,22 @@ defmodule Tft_tracker.HttpClient do
     case Req.get(req, url: url) do
       {:ok, %Response{status: status, body: body}} when status in 200..299 ->
         case body do
-          [] -> :not_ranked  # Summoner hat keinen Rang
+          [] -> :not_ranked  # Summoner has no rank
           entries ->
-            # Filter nach der richtigen Queue (falls angegeben)
+            # Filter by the correct queue (if specified)
             queue_type = get_queue_type_for_queue_id(queue_id)
-            
-            # Wähle den entsprechenden Eintrag je nach Queue
+
+            # Select the appropriate entry based on queue
             rank_entry = cond do
-              # Wenn eine spezifische Queue gefragt ist
-              queue_type != nil -> 
+              # If a specific queue is requested
+              queue_type != nil ->
                 Enum.find(entries, &(&1["queueType"] == queue_type))
-                
-              # Ansonsten Standard: RANKED_TFT für Solo-Queue
-              true -> 
+
+              # Otherwise default: RANKED_TFT for Solo Queue
+              true ->
                 Enum.find(entries, &(&1["queueType"] == "RANKED_TFT")) || List.first(entries)
             end
-            
+
             if rank_entry do
               {:ok, rank_entry}
             else
@@ -147,13 +147,13 @@ defmodule Tft_tracker.HttpClient do
     end
   end
   
-  # Neue Hilfsfunktion, um die richtige Queue-Type für die API zu erhalten
+  # Helper function to get the correct queue type for the API
   defp get_queue_type_for_queue_id(queue_id) do
     case queue_id do
       1100 -> "RANKED_TFT"           # Standard Ranked Solo Queue
       1160 -> "RANKED_TFT_DOUBLE_UP" # Double Up Queue
       1130 -> "RANKED_TFT_TURBO"     # Hyper Roll
-      _ -> nil                       # Wenn keine oder unbekannte Queue, verwenden wir nil
+      _ -> nil                       # If no or unknown queue, use nil
     end
   end
 

@@ -2,6 +2,7 @@ services:
   tft_tracker:
     build: .
     tty: true
+    stdin_open: true
     container_name: tft_tracker_bot
     command: iex -S mix
     depends_on:
@@ -10,14 +11,15 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       TZ: Europe/Berlin
+    # Only mount specific files needed at runtime, not the entire directory
     volumes:
-      - .:/app
-      - /var/run/docker.sock:/var/run/docker.sock
+      - ./.env:/app/.env:ro  # Environment variables
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
-    privileged: true
     networks:
       - tft_tracker_network
+    restart: unless-stopped
+
   redis:
     image: redis:latest
     container_name: tft_tracker_redis
@@ -26,11 +28,16 @@ services:
     environment:
       TZ: Europe/Berlin
     volumes:
-      - ./redis-volume:/data
+      - redis_data:/data
       - /etc/localtime:/etc/localtime:ro
       - /etc/timezone:/etc/timezone:ro
     networks:
       - tft_tracker_network
+    restart: unless-stopped
+
 networks:
   tft_tracker_network:
     driver: bridge
+
+volumes:
+  redis_data:

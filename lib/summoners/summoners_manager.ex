@@ -23,10 +23,10 @@ defmodule Tft_tracker.SummonersManager do
     {:noreply, state}
   end
 
-  # Verbesserte asynchrone Registrierung mit strukturierten Daten
+  # Improved asynchronous registration with structured data
   @impl true
   def handle_cast({:register_summoner_async, register_data}, state) do
-    # Struct auspacken
+    # Unpack struct
     %{
       puuid: puuid,
       platform: platform,
@@ -43,17 +43,15 @@ defmodule Tft_tracker.SummonersManager do
       Logger.info("Beginning registration for #{game_name}##{tag_line} (#{puuid})")
       case register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id) do
         :ok ->
-          # Bei Erfolg das ursprüngliche Embed aktualisieren
+          # On success, update the original embed
           Logger.info("Successfully registered summoner #{game_name}##{tag_line}")
           success_embed = Tft_tracker.Commands.Track.create_success_embed(game_name, tag_line)
-          # KORREKTUR: Map statt Tuple verwenden
           Api.edit_interaction_response(interaction_token, %{embeds: [success_embed]})
-        
+
         {:error, reason} ->
-          # Bei Fehler das Fehler-Embed anzeigen
+          # On error, show error embed
           Logger.error("Error registering summoner #{game_name}##{tag_line}: #{reason}")
           error_embed = Tft_tracker.Commands.Track.create_error_embed(reason)
-          # KORREKTUR: Map statt Tuple verwenden
           Api.edit_interaction_response(interaction_token, %{embeds: [error_embed]})
       end
     end)
@@ -71,7 +69,7 @@ defmodule Tft_tracker.SummonersManager do
     {:reply, result, state}
   end
 
-  # Behalte den synchronen Handler für die Tests bei
+  # Keep synchronous handler for tests
   @impl true
   def handle_call({:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id}, _from, state) do
     result = register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id)
@@ -111,12 +109,12 @@ defmodule Tft_tracker.SummonersManager do
   end
 
   defp register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id) do
-    # Verbesserte Fehlerbehandlung mit Try/Rescue
+    # Improved error handling with Try/Rescue
     try do
       # DB writes
       Logger.info("Registering new summoner infos for #{puuid} on #{guild_id} to DB (tracked by user #{user_id})...")
-      
-      # Zeitintensive Operation mit Timeout-Handling
+
+      # Time-intensive operation with timeout handling
       case GenServer.call(Tft_tracker.RedisWorker, {:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id}, 10000) do
         :ok ->
           Logger.debug("Starting summoner workers for #{puuid}... ")
