@@ -67,8 +67,22 @@ defmodule Tft_tracker.SummonerResultWorker do
       state[:queue_id]
     ) do
       :not_found ->
-        if new_state.poll_count > 20 do
+        if new_state.poll_count > 40 do
           Logger.warning("Giving up on fetching results for game #{state[:game_id]} after #{new_state.poll_count} attempts", [])
+
+          # Send a fallback message when we can't get results after many attempts
+          # This ensures that users at least know the game ended, even without detailed results
+          guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]})
+          channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
+          game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
+
+          if length(channel_ids) > 0 && game_tag do
+            Logger.info("Sending fallback 'game ended' message for #{game_tag.game_name}##{game_tag.tag_line}")
+
+            fallback_embed = create_fallback_embed(game_tag.game_name, game_tag.tag_line, state[:game_id])
+            AlertsDispatcher.dispatch_embed(fallback_embed, channel_ids)
+          end
+
           {:stop, :normal, new_state}
         else
           schedule_poll()
@@ -229,5 +243,26 @@ end
           current["leaguePoints"] - original["leaguePoints"]
       end
     end
+  end
+
+  # Create a fallback embed when game results cannot be fetched
+  defp create_fallback_embed(game_name, tag_line, game_id) do
+    import Nostrum.Struct.Embed
+
+    # Bot-Avatar-URL for Footer-Icon
+    footer_icon = case Nostrum.Api.get_current_user() do
+      {:ok, user} -> "https://cdn.discordapp.com/avatars/#{user.id}/#{user.avatar}.png"
+      _ -> nil
+    end
+
+    %Nostrum.Struct.Embed{}
+    |> put_author("Game Ended", "", "https://cdn.riotgames.com/images/LOR/regions/TFT_Icon.png")
+    |> put_title("Game Results Unavailable")
+    |> put_description("**#{game_name}##{tag_line}** has finished a TFT game, but detailed results could not be retrieved.")
+    |> put_field("Game ID", "#{game_id}", true)
+    |> put_field("Status", "Results processing failed", true)
+    |> put_color(12336438)  # Orange color to indicate incomplete information
+    |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
+    |> put_footer("TFT Tracker", footer_icon)
   end
 end

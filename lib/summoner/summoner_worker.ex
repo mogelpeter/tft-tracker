@@ -174,7 +174,8 @@ defmodule Tft_tracker.SummonerWorker do
 
   # Helper function to determine if we should start a result worker
   defp should_start_result_worker?(old_game_data, new_game_data) do
-    # Start result worker if we were in a game and now we're not, OR if the game ID changed and we had a previous game
+    # Start result worker if we had a previous game that needs results fetched
+    # This covers all cases where a game should have ended
     cond do
       # Case 1: We were in a game (had a game_id) and now we're not in game anymore
       old_game_data.in_game && !new_game_data.in_game && old_game_data.game_id != nil ->
@@ -182,6 +183,7 @@ defmodule Tft_tracker.SummonerWorker do
         true
 
       # Case 2: Game ID changed from one game to another (direct transition between games)
+      # This happens when player leaves early and starts a new game immediately
       old_game_data.game_id != nil && new_game_data.game_id != nil && old_game_data.game_id != new_game_data.game_id ->
         Logger.debug("Detected game change: from #{old_game_data.game_id} to #{new_game_data.game_id}")
         true
@@ -189,6 +191,13 @@ defmodule Tft_tracker.SummonerWorker do
       # Case 3: We had a game_id but now it's nil (game ended without new game)
       old_game_data.game_id != nil && new_game_data.game_id == nil ->
         Logger.debug("Detected game end: had game #{old_game_data.game_id}, now no game")
+        true
+
+      # Case 4: We weren't in a game but had a game_id, and now we're in a new game
+      # This can happen if the API was temporarily inconsistent
+      !old_game_data.in_game && old_game_data.game_id != nil && new_game_data.in_game &&
+      new_game_data.game_id != nil && old_game_data.game_id != new_game_data.game_id ->
+        Logger.debug("Detected missed game end: had game #{old_game_data.game_id}, now in new game #{new_game_data.game_id}")
         true
 
       # No result worker needed
