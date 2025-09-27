@@ -6,6 +6,19 @@ defmodule Tft_tracker.Main do
     # Start Redis first as it's a critical dependency
     children = [
       Tft_tracker.RedisWorker,
+      # Rate limiting for API calls
+      {Hammer.Backend.ETS, [
+        ets_table_name: :hammer_backend_ets_buckets,
+        expiry_ms: 60_000 * 60 * 2,  # 2 hours
+        cleanup_interval_ms: 60_000 * 10  # 10 minutes
+      ]},
+      # Circuit breaker for API protection
+      {Tft_tracker.CircuitBreaker, [
+        name: Tft_tracker.CircuitBreaker,
+        failure_threshold: 5,
+        timeout: 30_000,  # 30 seconds
+        half_open_requests: 3
+      ]},
       # Make sure Dispatcher is fully initialized before any consumers
       {Nosedrum.Storage.Dispatcher, []},
       # Add the CommandHandler directly to the supervision tree

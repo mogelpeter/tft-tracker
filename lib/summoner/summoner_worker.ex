@@ -40,7 +40,8 @@ defmodule Tft_tracker.SummonerWorker do
     
     poller_child_specs = %{
       id: "summoner_poller_live_#{state.summoner_puuid}",
-      start: {Tft_tracker.SummonerLivePollerWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]}
+      start: {Tft_tracker.SummonerLivePollerWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]},
+      restart: :temporary
     }
     
     case DynamicSupervisor.start_child(state.supervisor_pid, poller_child_specs) do
@@ -59,7 +60,8 @@ defmodule Tft_tracker.SummonerWorker do
     
     gametag_child_specs = %{
       id: "summoner_gametag_#{state.summoner_puuid}",
-      start: {Tft_tracker.SummonerGametagWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]}
+      start: {Tft_tracker.SummonerGametagWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]},
+      restart: :temporary
     }
     
     case DynamicSupervisor.start_child(state.supervisor_pid, gametag_child_specs) do

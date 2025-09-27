@@ -4,146 +4,231 @@ defmodule Tft_tracker.HttpClient do
   alias Req.Response
 
   require Logger
+  use Retry
 
-  @api_timeout 10000  # 10 seconds timeout for API requests
+  @api_timeout 15000  # 15 seconds timeout for API requests
+  @connect_timeout 5000  # 5 seconds for connection
+  @rate_limit_bucket "riot_api"
+  @rate_limit_scale 1000  # 1 second
+  @rate_limit_limit 20   # 20 requests per second (conservative limit)
+
+  # Riot API specific rate limit headers
+  @retry_delay_ms 1000
+  @max_retries 3
+
+  # Helper function to make API requests with rate limiting and retry logic
+  defp make_api_request(req, url, options \\ []) do
+    bucket_key = "#{@rate_limit_bucket}:#{:erlang.phash2(req.options.base_url)}"
+
+    case Hammer.check_rate(bucket_key, @rate_limit_scale, @rate_limit_limit) do
+      {:allow, _count} ->
+        # Use circuit breaker to protect against cascading failures
+        case Tft_tracker.CircuitBreaker.call(fn ->
+          retry with: exponential_backoff() |> randomize |> cap(@retry_delay_ms * 8) |> Stream.take(@max_retries) do
+            case Req.get(req, [{:url, url} | options]) do
+              {:ok, %Response{status: 429} = response} ->
+                retry_after = get_retry_after_header(response)
+                Logger.warning("Rate limited by Riot API, retrying after #{retry_after}ms")
+                Process.sleep(retry_after)
+                {:error, :rate_limited}
+
+              {:ok, %Response{status: status} = response} when status in [500, 502, 503, 504] ->
+                Logger.warning("API server error #{status}, retrying...")
+                {:error, :server_error}
+
+              {:ok, %Response{} = response} ->
+                {:ok, response}
+
+              {:error, %Req.TransportError{reason: :timeout}} ->
+                Logger.warning("API request timeout, retrying...")
+                {:error, :timeout}
+
+              {:error, %Req.TransportError{} = error} ->
+                Logger.warning("Transport error: #{inspect(error)}, retrying...")
+                {:error, :transport_error}
+
+              {:error, reason} ->
+                Logger.error("API request failed: #{inspect(reason)}")
+                {:error, reason}
+            end
+          after
+            result -> result
+          else
+            error ->
+              Logger.error("All retry attempts failed: #{inspect(error)}")
+              {:error, :max_retries_exceeded}
+          end
+        end) do
+          {:ok, response} -> {:ok, response}
+          {:error, :circuit_open} ->
+            Logger.warning("Circuit breaker is open, rejecting request")
+            {:error, :circuit_open}
+          {:error, reason} -> {:error, reason}
+        end
+
+      {:deny, _limit} ->
+        Logger.warning("Rate limit exceeded for bucket #{bucket_key}")
+        {:error, :rate_limit_exceeded}
+    end
+  end
+
+  defp get_retry_after_header(%Response{headers: headers}) do
+    case List.keyfind(headers, "retry-after", 0) do
+      {"retry-after", value} ->
+        case Integer.parse(value) do
+          {seconds, _} -> seconds * 1000  # Convert to milliseconds
+          _ -> @retry_delay_ms
+        end
+      _ -> @retry_delay_ms
+    end
+  end
+
+  defp create_request_client(base_url) do
+    Req.new(
+      base_url: base_url,
+      headers: %{"X-Riot-Token" => get_api_key()},
+      connect_options: [timeout: @connect_timeout],
+      receive_timeout: @api_timeout,
+      retry: false  # We handle retries manually
+    )
+  end
 
   @spec get_riot_account_from_id(String.t(), String.t()) :: {:ok, String.t()} | :not_exist | {:error, String.t()}
   def get_riot_account_from_id(gameName, tagLine) do
     encoded_game_name = URI.encode(gameName)
     encoded_tag_line = URI.encode(tagLine)
+    url = "/riot/account/v1/accounts/by-riot-id/#{encoded_game_name}/#{encoded_tag_line}"
 
-    # Default to europe as the nearest endpoint
-    req = Req.new(
-      base_url: Regions.endpoint(:europe), 
-      headers: %{x_riot_token: get_api_key()},
-      connect_options: [timeout: @api_timeout],
-      receive_timeout: @api_timeout
-    )
+    req = create_request_client(Regions.endpoint(:europe))
 
-    case Req.get(req, url: "/riot/account/v1/accounts/by-riot-id/#{encoded_game_name}/#{encoded_tag_line}") do
+    case make_api_request(req, url) do
       {:ok, %Response{status: status, body: body}} when status in 200..299 ->
-        {:ok, body["puuid"]}
+        case body["puuid"] do
+          nil -> {:error, "Invalid response: missing puuid"}
+          puuid when is_binary(puuid) -> {:ok, puuid}
+          _ -> {:error, "Invalid response: puuid is not a string"}
+        end
 
-      {:ok, %Response{status: status}} when status == 404 ->
+      {:ok, %Response{status: 404}} ->
         :not_exist
 
       {:ok, %Response{status: status, body: body}} ->
-        Logger.error("HTTP GET request failed with status #{status}: #{inspect(body)}")
-        {:error, "HTTP GET request failed with status #{status}"}
+        Logger.error("Riot API error #{status}: #{inspect(body)}")
+        {:error, "Riot API error #{status}"}
+
+      {:error, :rate_limit_exceeded} ->
+        {:error, "Rate limit exceeded, please try again later"}
+
+      {:error, :circuit_open} ->
+        {:error, "Service temporarily unavailable, please try again later"}
 
       {:error, reason} ->
-        Logger.error("HTTP GET request failed: #{inspect(reason)}")
-        {:error, "HTTP GET request failed: #{inspect(reason)}"}
-
+        Logger.error("Failed to get riot account: #{inspect(reason)}")
+        {:error, "API request failed"}
     end
   end
 
-  @spec get_gametag_from_puuid(String.t()) :: %{game_name: String.t(), tag_line: String.t()} | :not_found
+  @spec get_gametag_from_puuid(String.t()) :: %{game_name: String.t(), tag_line: String.t()} | :not_found | {:error, String.t()}
   def get_gametag_from_puuid(puuid) do
     url = "/riot/account/v1/accounts/by-puuid/#{puuid}"
-    # Default to europe as the nearest endpoint
-    req = Req.new(
-      base_url: Regions.endpoint(:europe), 
-      headers: %{x_riot_token: get_api_key()},
-      connect_options: [timeout: @api_timeout],
-      receive_timeout: @api_timeout
-    )
+    req = create_request_client(Regions.endpoint(:europe))
 
-    try do
-      case Req.get!(req, url: url) do
-        %Response{status: status, body: body} when status in 200..299 ->
-          %{game_name: body["gameName"], tag_line: body["tagLine"]}
+    case make_api_request(req, url) do
+      {:ok, %Response{status: status, body: body}} when status in 200..299 ->
+        case {body["gameName"], body["tagLine"]} do
+          {game_name, tag_line} when is_binary(game_name) and is_binary(tag_line) ->
+            %{game_name: game_name, tag_line: tag_line}
+          _ ->
+            Logger.error("Invalid gametag response: #{inspect(body)}")
+            {:error, "Invalid response format"}
+        end
 
-        %Response{status: status} when status == 404 ->
-          :not_found
+      {:ok, %Response{status: 404}} ->
+        :not_found
 
-        %Response{status: status, body: body} ->
-          Logger.error("HTTP GET request failed with status #{status}: #{inspect(body)}")
-          {:error, "HTTP GET request failed with status #{status}"}
-      end
-    rescue
-      e -> 
-        Logger.error("Exception in get_gametag_from_puuid: #{inspect(e)}")
+      {:ok, %Response{status: status, body: body}} ->
+        Logger.error("Riot API error #{status}: #{inspect(body)}")
+        :not_found
+
+      {:error, reason} ->
+        Logger.error("Failed to get gametag: #{inspect(reason)}")
         :not_found
     end
   end
 
-  @spec get_summoner_from_puuid(
-          any(),
-          Platforms.t()
-        ) :: :not_exist | {:error, String.t()} | {:ok, any()}
+  @spec get_summoner_from_puuid(String.t(), Platforms.t()) :: :not_exist | {:error, String.t()} | {:ok, map()}
   def get_summoner_from_puuid(puuid, platform) do
     url = "/tft/summoner/v1/summoners/by-puuid/#{puuid}"
-    req = Req.new(
-      base_url: Platforms.endpoint(platform), 
-      headers: %{x_riot_token: get_api_key()},
-      connect_options: [timeout: @api_timeout],
-      receive_timeout: @api_timeout
-    )
+    req = create_request_client(Platforms.endpoint(platform))
 
-    case Req.get(req, url: url) do
+    case make_api_request(req, url) do
       {:ok, %Response{status: status, body: body}} when status in 200..299 ->
-        {:ok, body}
+        if is_map(body) and body["id"] && body["puuid"] do
+          {:ok, body}
+        else
+          Logger.error("Invalid summoner response: #{inspect(body)}")
+          {:error, "Invalid response format"}
+        end
 
-        {:ok, %Response{status: status}} when status == 404 ->
-          :not_exist
+      {:ok, %Response{status: 404}} ->
+        :not_exist
 
-        {:ok, %Response{status: status, body: body}} ->
-          Logger.error("HTTP GET request failed with status #{status}: #{inspect(body)}")
-          {:error, "HTTP GET request failed with status #{status}"}
+      {:ok, %Response{status: status, body: body}} ->
+        Logger.error("Riot API error #{status}: #{inspect(body)}")
+        {:error, "Riot API error #{status}"}
 
-        {:error, reason} ->
-          Logger.error("HTTP GET request failed: #{inspect(reason)}")
-          {:error, "HTTP GET request failed: #{inspect(reason)}"}
+      {:error, :rate_limit_exceeded} ->
+        {:error, "Rate limit exceeded, please try again later"}
+
+      {:error, reason} ->
+        Logger.error("Failed to get summoner: #{inspect(reason)}")
+        {:error, "API request failed"}
     end
   end
 
   @spec get_summoner_rank(String.t(), Platforms.t(), integer() | nil) :: {:ok, map()} | :not_ranked | {:error, String.t()}
   def get_summoner_rank(puuid, platform, queue_id \\ nil) do
     url = "/tft/league/v1/by-puuid/#{puuid}"
-    req = Req.new(
-      base_url: Platforms.endpoint(platform), 
-      headers: %{x_riot_token: get_api_key()},
-      connect_options: [timeout: @api_timeout],
-      receive_timeout: @api_timeout
-    )
-    
-    case Req.get(req, url: url) do
+    req = create_request_client(Platforms.endpoint(platform))
+
+    case make_api_request(req, url) do
       {:ok, %Response{status: status, body: body}} when status in 200..299 ->
         case body do
-          [] -> :not_ranked  # Summoner has no rank
-          entries ->
-            # Filter by the correct queue (if specified)
+          [] ->
+            :not_ranked
+          entries when is_list(entries) ->
             queue_type = get_queue_type_for_queue_id(queue_id)
 
-            # Select the appropriate entry based on queue
             rank_entry = cond do
-              # If a specific queue is requested
               queue_type != nil ->
-                Enum.find(entries, &(&1["queueType"] == queue_type))
-
-              # Otherwise default: RANKED_TFT for Solo Queue
+                Enum.find(entries, &(is_map(&1) and &1["queueType"] == queue_type))
               true ->
-                Enum.find(entries, &(&1["queueType"] == "RANKED_TFT")) || List.first(entries)
+                Enum.find(entries, &(is_map(&1) and &1["queueType"] == "RANKED_TFT")) || List.first(entries)
             end
 
-            if rank_entry do
+            if rank_entry && is_map(rank_entry) do
               {:ok, rank_entry}
             else
               :not_ranked
             end
+          _ ->
+            Logger.error("Invalid rank response format: #{inspect(body)}")
+            {:error, "Invalid response format"}
         end
-      
-      {:ok, %Response{status: status}} when status == 404 ->
+
+      {:ok, %Response{status: 404}} ->
         :not_ranked
-        
+
       {:ok, %Response{status: status, body: body}} ->
-        Logger.error("HTTP GET request failed with status #{status}: #{inspect(body)}")
-        {:error, "HTTP GET request failed with status #{status}"}
-        
+        Logger.error("Riot API error #{status}: #{inspect(body)}")
+        {:error, "Riot API error #{status}"}
+
+      {:error, :rate_limit_exceeded} ->
+        {:error, "Rate limit exceeded, please try again later"}
+
       {:error, reason} ->
-        Logger.error("HTTP GET request failed: #{inspect(reason)}")
-        {:error, "HTTP GET request failed: #{inspect(reason)}"}
+        Logger.error("Failed to get summoner rank: #{inspect(reason)}")
+        {:error, "API request failed"}
     end
   end
   
@@ -157,67 +242,67 @@ defmodule Tft_tracker.HttpClient do
     end
   end
 
-  @spec get_current_game_infos(String.t(), Platforms.t()) :: map() | :not_in_game
+  @spec get_current_game_infos(String.t(), Platforms.t()) :: map() | :not_in_game | :stop_worker
   def get_current_game_infos(puuid, platform) do
     url = "/lol/spectator/tft/v5/active-games/by-puuid/#{puuid}"
-    req = Req.new(
-      base_url: Platforms.endpoint(platform), 
-      headers: %{x_riot_token: get_api_key()},
-      connect_options: [timeout: @api_timeout],
-      receive_timeout: @api_timeout
-    )
+    req = create_request_client(Platforms.endpoint(platform))
 
-    try do
-      case Req.get!(req, url: url) do
-        %Response{status: status, body: body} when status in 200..299 ->
+    case make_api_request(req, url) do
+      {:ok, %Response{status: status, body: body}} when status in 200..299 ->
+        if is_map(body) and body["gameId"] && body["participants"] do
           Logger.debug("Found active game for #{puuid} on #{platform}")
           body
-
-        %Response{status: status} when status == 404 ->
-          Logger.debug("No active game found for #{puuid} on #{platform}")
+        else
+          Logger.error("Invalid game info response: #{inspect(body)}")
           :not_in_game
+        end
 
-        %Response{status: status, body: body} ->
-          Logger.error("HTTP GET request failed with status #{status}: #{inspect(body)}")
-          :not_in_game  # Behandle andere Fehler als nicht im Spiel
-      end
-    rescue
-      e -> 
-        Logger.error("Exception in get_current_game_infos: #{inspect(e)}")
+      {:ok, %Response{status: 404}} ->
+        Logger.debug("No active game found for #{puuid} on #{platform}")
+        :not_in_game
+
+      {:ok, %Response{status: status, body: body}} ->
+        Logger.error("Riot API error #{status}: #{inspect(body)}")
+        :not_in_game
+
+      {:error, :rate_limit_exceeded} ->
+        Logger.warning("Rate limit exceeded for game info request")
+        :not_in_game
+
+      {:error, reason} ->
+        Logger.error("Failed to get current game info: #{inspect(reason)}")
         :not_in_game
     end
   end
 
-  @spec get_match_result(
-          String.t(),
-          Platforms.t()
-        ) :: map() | :not_found
+  @spec get_match_result(String.t(), Platforms.t()) :: map() | :not_found | {:error, String.t()}
   def get_match_result(match_id, platform) do
     region = Platforms.region(platform)
     endpoint = Regions.endpoint(region)
     url = "/tft/match/v1/matches/#{match_id}"
-    req = Req.new(
-      base_url: endpoint, 
-      headers: %{x_riot_token: get_api_key()},
-      connect_options: [timeout: @api_timeout],
-      receive_timeout: @api_timeout
-    )
+    req = create_request_client(endpoint)
 
-    try do
-      case Req.get!(req, url: url) do
-        %Response{status: status, body: body} when status in 200..299 ->
+    case make_api_request(req, url) do
+      {:ok, %Response{status: status, body: body}} when status in 200..299 ->
+        if is_map(body) and body["metadata"] && body["info"] do
           body
+        else
+          Logger.error("Invalid match result response: #{inspect(body)}")
+          {:error, "Invalid response format"}
+        end
 
-        %Response{status: status} when status == 404 ->
-          :not_found
+      {:ok, %Response{status: 404}} ->
+        :not_found
 
-        %Response{status: status, body: body} ->
-          Logger.error("HTTP GET request failed with status #{status}: #{inspect(body)}")
-          :not_found  # Behandle andere Fehler als Spiel nicht gefunden
-      end
-    rescue
-      e -> 
-        Logger.error("Exception in get_match_result: #{inspect(e)}")
+      {:ok, %Response{status: status, body: body}} ->
+        Logger.error("Riot API error #{status}: #{inspect(body)}")
+        :not_found
+
+      {:error, :rate_limit_exceeded} ->
+        {:error, "Rate limit exceeded, please try again later"}
+
+      {:error, reason} ->
+        Logger.error("Failed to get match result: #{inspect(reason)}")
         :not_found
     end
   end

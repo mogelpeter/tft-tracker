@@ -76,6 +76,12 @@ defmodule Tft_tracker.SummonersManager do
     {:reply, result, state}
   end
 
+  @impl true
+  def handle_call({:stop_summoner, puuid}, _from, state) do
+    result = stop_summoner(puuid)
+    {:reply, result, state}
+  end
+
   @spec start_summoner(String.t(), Supervisor.child_spec()) :: :ok | {:error, String.t()}
   defp start_summoner(puuid, specs) do
     case DynamicSupervisor.start_child(Tft_tracker.SummonersSupervisor, specs) do
@@ -105,6 +111,28 @@ defmodule Tft_tracker.SummonersManager do
       {:error, reason} ->
         Logger.error("Failed to start #{specs.id}: #{inspect(reason)}")
         {:error, reason}
+    end
+  end
+
+  @spec stop_summoner(String.t()) :: :ok | {:error, String.t()}
+  defp stop_summoner(puuid) do
+    supervisor_name = String.to_atom("#{puuid}_supervisor")
+
+    case Process.whereis(supervisor_name) do
+      nil ->
+        Logger.info("Supervisor for summoner #{puuid} not found, already stopped")
+        :ok
+
+      pid ->
+        Logger.info("Stopping supervisor for summoner #{puuid}")
+        case DynamicSupervisor.terminate_child(Tft_tracker.SummonersSupervisor, pid) do
+          :ok ->
+            Logger.info("Successfully stopped supervisor for summoner #{puuid}")
+            :ok
+          {:error, reason} ->
+            Logger.error("Failed to stop supervisor for summoner #{puuid}: #{inspect(reason)}")
+            {:error, reason}
+        end
     end
   end
 

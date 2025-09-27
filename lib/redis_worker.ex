@@ -197,6 +197,10 @@ defmodule Tft_tracker.RedisWorker do
               ["DEL", "summoner:#{puuid}:tag"],
             ], timeout: @redis_timeout)
             Logger.info("Successfuly removed #{puuid} and related stuff from tracking database!")
+
+            # Stop the worker processes for this summoner
+            Logger.info("Stopping worker processes for #{puuid}")
+            GenServer.call(Tft_tracker.SummonersManager, {:stop_summoner, puuid})
           end
           :ok
         {:error, e} ->
