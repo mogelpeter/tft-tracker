@@ -63,17 +63,51 @@ check_ssh_access() {
         user_home=$(eval echo "~$actual_user")
         print_info "Checking SSH access for user: $actual_user"
 
-        # Test SSH connection as the actual user
-        if sudo -u "$actual_user" ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1 | grep -q "successfully authenticated"; then
-            print_success "SSH key authentication to GitHub is working for user $actual_user"
-
-            # Check if SSH keys exist in user's directory
-            if [[ -f "$user_home/.ssh/id_ed25519" ]] || [[ -f "$user_home/.ssh/id_rsa" ]] || [[ -f "$user_home/.ssh/id_ecdsa" ]]; then
-                print_info "SSH keys found in $user_home/.ssh/"
-                print_info "These will be copied to /root/.ssh/ for the deployment service"
+        # Check if SSH keys exist first
+        local ssh_key_found=""
+        for key_type in id_ed25519 id_rsa id_ecdsa; do
+            if [[ -f "$user_home/.ssh/$key_type" ]]; then
+                ssh_key_found="$user_home/.ssh/$key_type"
+                print_info "Found SSH key: $ssh_key_found"
+                break
             fi
+        done
 
-            return 0
+        if [[ -z "$ssh_key_found" ]]; then
+            print_error "No SSH keys found in $user_home/.ssh/"
+            print_info "Available keys in directory:"
+            ls -la "$user_home/.ssh/" 2>/dev/null || echo "  Directory doesn't exist or is empty"
+        else
+            # Test SSH connection with proper agent setup
+            local ssh_test_cmd="
+                eval \"\$(ssh-agent -s)\" > /dev/null 2>&1;
+                ssh-add \"$ssh_key_found\" > /dev/null 2>&1;
+                ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1
+            "
+
+            local ssh_result
+            ssh_result=$(sudo -u "$actual_user" bash -c "$ssh_test_cmd")
+
+            if echo "$ssh_result" | grep -q "successfully authenticated"; then
+                print_success "SSH key authentication to GitHub is working for user $actual_user"
+                print_info "SSH key: $ssh_key_found"
+                print_info "This key will be copied to /root/.ssh/ for the deployment service"
+                return 0
+            else
+                print_warning "SSH connection failed. Debug info:"
+                echo "$ssh_result" | head -5
+
+                # Check if the key is in the correct format
+                if [[ -f "$ssh_key_found.pub" ]]; then
+                    print_info "Public key preview:"
+                    head -c 50 "$ssh_key_found.pub" && echo "..."
+
+                    print_info "Verify this key is added to GitHub:"
+                    echo "  https://github.com/settings/keys"
+                else
+                    print_warning "Public key file not found: $ssh_key_found.pub"
+                fi
+            fi
         fi
     else
         # Running as actual root user
@@ -84,11 +118,10 @@ check_ssh_access() {
     fi
 
     print_warning "SSH key authentication to GitHub failed"
-    print_info "Please ensure your SSH key is added to GitHub and the SSH agent is running"
 
     if [[ "$actual_user" != "root" ]]; then
-        print_info "Testing as user: $actual_user (home: $user_home)"
-        echo "Test your SSH connection manually:"
+        print_info "Manual test commands:"
+        echo "  ssh-add $ssh_key_found"
         echo "  ssh -T git@github.com"
         echo
     fi
@@ -222,12 +255,28 @@ copy_ssh_keys() {
                 print_info "Copied SSH config"
             fi
 
-            # Test SSH connection as root
-            if ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1 | grep -q "successfully authenticated"; then
+            # Test SSH connection as root with agent setup
+            local root_ssh_test="
+                eval \"\$(ssh-agent -s)\" > /dev/null 2>&1;
+                for key in /root/.ssh/id_*; do
+                    if [[ -f \"\$key\" ]] && [[ ! \"\$key\" =~ \\.pub$ ]]; then
+                        ssh-add \"\$key\" > /dev/null 2>&1;
+                    fi
+                done;
+                ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1
+            "
+
+            local root_ssh_result
+            root_ssh_result=$(bash -c "$root_ssh_test")
+
+            if echo "$root_ssh_result" | grep -q "successfully authenticated"; then
                 print_success "SSH keys successfully configured for root user"
             else
                 print_warning "SSH keys copied but authentication test failed"
-                print_info "You may need to add the key to SSH agent: ssh-add /root/.ssh/id_ed25519"
+                print_info "Debug info:"
+                echo "$root_ssh_result" | head -3
+                print_info "Keys copied to /root/.ssh/:"
+                ls -la /root/.ssh/id_* 2>/dev/null || echo "  No keys found"
             fi
         else
             print_warning "No SSH keys found to copy from $user_home/.ssh/"
