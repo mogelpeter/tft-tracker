@@ -35,21 +35,35 @@ defmodule Tft_tracker.Commands.Link do
         user_summoners = GenServer.call(Tft_tracker.RedisWorker, {:get_user_tracked_summoners, target_user_id, guild_id})
         if length(user_summoners) >= 1 do
           embed = create_limit_error_embed(target_user)
-          return [embeds: [embed], ephemeral: true]
+          [embeds: [embed], ephemeral: true]
+        else
+          # Continue with normal processing
+          # Send immediate response first
+          initial_embed = create_processing_embed(game_name, tag_line, target_user)
+          response = [embeds: [initial_embed]]
+
+          # Then process summoner in background
+          Task.start(fn ->
+            process_link_async(interaction, game_name, tag_line, platform, target_user_id, guild_id, user_id)
+          end)
+
+          # Respond immediately
+          response
         end
+      else
+        # Bot owner can bypass limits
+        # Send immediate response first
+        initial_embed = create_processing_embed(game_name, tag_line, target_user)
+        response = [embeds: [initial_embed]]
+
+        # Then process summoner in background
+        Task.start(fn ->
+          process_link_async(interaction, game_name, tag_line, platform, target_user_id, guild_id, user_id)
+        end)
+
+        # Respond immediately
+        response
       end
-
-      # Send immediate response first
-      initial_embed = create_processing_embed(game_name, tag_line, target_user)
-      response = [embeds: [initial_embed]]
-
-      # Then process summoner in background
-      Task.start(fn ->
-        process_link_async(interaction, game_name, tag_line, platform, target_user_id, guild_id, user_id)
-      end)
-
-      # Respond immediately
-      response
     else
       # No admin permissions
       embed = create_no_permission_embed()

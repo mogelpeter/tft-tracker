@@ -37,7 +37,7 @@ defmodule Tft_tracker.Commands.Profile do
   end
 
   # Process profile retrieval asynchronously
-  defp process_profile_async(interaction, guild_id, user_id, selected_summoner \\ nil) do
+  defp process_profile_async(interaction, guild_id, user_id, selected_summoner) do
     # Short delay for initial response
     Process.sleep(500)
 
@@ -74,15 +74,15 @@ defmodule Tft_tracker.Commands.Profile do
           embed = create_error_embed("Failed to retrieve profile data. Please try tracking your summoner again.")
           Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
         end
-      catch
-        :exit, reason ->
-          Logger.error("Exit when retrieving profile: #{inspect(reason)}")
-          embed = create_error_embed("Timeout when retrieving profile data. Please try again later.")
-          Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
       rescue
         e ->
           Logger.error("Error retrieving profile: #{inspect(e)}")
           embed = create_error_embed("An error occurred while retrieving your profile.")
+          Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
+      catch
+        :exit, reason ->
+          Logger.error("Exit when retrieving profile: #{inspect(reason)}")
+          embed = create_error_embed("Timeout when retrieving profile data. Please try again later.")
           Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
       end
     end
