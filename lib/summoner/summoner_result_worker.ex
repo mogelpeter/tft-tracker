@@ -11,7 +11,7 @@ defmodule Tft_tracker.SummonerResultWorker do
   require Logger
   use GenServer
 
-  @poll_interval 30000 # 30 seconds
+  @poll_interval 60000 # 60 seconds (reduced frequency to prevent rate limiting)
 
   def start_link(init_args) do
     name = String.to_atom("#{Keyword.fetch!(init_args, :summoner_puuid)}-#{init_args[:game_id]}_result_worker")

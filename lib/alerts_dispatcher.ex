@@ -26,8 +26,12 @@ defmodule Tft_tracker.AlertsDispatcher do
       ])
 
       # Use Task.Supervisor for better error handling and monitoring
-      Enum.each(valid_channel_ids, fn channel_id ->
+      # Stagger API calls to prevent rate limiting
+      Enum.with_index(valid_channel_ids)
+      |> Enum.each(fn {channel_id, index} ->
         Task.start(fn ->
+          # Add staggered delay to prevent rate limiting
+          Process.sleep(index * 200)  # 200ms between each call
           send_embed_with_retry(channel_id, embed, context, 3)
         end)
       end)
@@ -36,6 +40,8 @@ defmodule Tft_tracker.AlertsDispatcher do
 
   # Send embed with retry mechanism
   defp send_embed_with_retry(channel_id, embed, context, retries_left) do
+    # Add small delay to prevent rate limiting
+    Process.sleep(100)
     start_time = System.monotonic_time(:millisecond)
 
     case send_embed_safe(channel_id, embed) do
