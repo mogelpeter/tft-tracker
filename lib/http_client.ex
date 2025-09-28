@@ -174,12 +174,12 @@ defmodule Tft_tracker.HttpClient do
 
   @spec get_summoner_from_puuid(String.t(), Platforms.t()) :: :not_exist | {:error, String.t()} | {:ok, map()}
   def get_summoner_from_puuid(puuid, platform) do
-    url = "/tft/summoner/v1/summoners/by-puuid/#{puuid}"
+    url = "/lol/summoner/v4/summoners/by-puuid/#{puuid}"
     req = create_request_client(Platforms.endpoint(platform))
 
     case make_api_request(req, url) do
       {:ok, %Response{status: status, body: body}} when status in 200..299 ->
-        if is_map(body) and body["id"] && body["puuid"] do
+        if is_map(body) and body["puuid"] and body["profileIconId"] and body["id"] do
           {:ok, body}
         else
           Logger.error("Invalid summoner response: #{inspect(body)}")
