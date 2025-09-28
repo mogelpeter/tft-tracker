@@ -1,0 +1,38 @@
+[Unit]
+Description=TFT Tracker Auto-Deployment Service
+After=network.target docker.service
+Requires=docker.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=root
+Group=docker
+WorkingDirectory=/opt/tft-tracker
+ExecStart=/opt/tft-tracker/deploy/auto-deploy.sh
+ExecReload=/bin/kill -HUP $MAINPID
+KillMode=mixed
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=always
+RestartSec=10
+
+# Environment variables
+Environment=CHECK_INTERVAL=300
+Environment=WEBHOOK_URL=
+Environment=NOTIFICATION_ENABLED=false
+
+# Security settings
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/opt/tft-tracker /var/log/tft-tracker /var/lib/docker
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=tft-tracker-deploy
+
+[Install]
+WantedBy=multi-user.target

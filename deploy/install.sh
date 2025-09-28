@@ -1,0 +1,276 @@
+#!/bin/bash
+
+# TFT Tracker Auto-Deployment Installation Script
+# This script sets up the auto-deployment system on your Linux server
+
+set -euo pipefail
+
+# Colors for output
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[1;33m'
+BLUE='\033[0;34m'
+NC='\033[0m' # No Color
+
+# Configuration
+REPO_URL="https://github.com/yourusername/tft-tracker.git"  # Update this!
+REPO_DIR="/opt/tft-tracker"
+SERVICE_NAME="tft-tracker-deploy"
+
+# Functions
+print_info() {
+    echo -e "${BLUE}[INFO]${NC} $1"
+}
+
+print_success() {
+    echo -e "${GREEN}[SUCCESS]${NC} $1"
+}
+
+print_warning() {
+    echo -e "${YELLOW}[WARNING]${NC} $1"
+}
+
+print_error() {
+    echo -e "${RED}[ERROR]${NC} $1"
+}
+
+check_root() {
+    if [[ $EUID -ne 0 ]]; then
+        print_error "This script must be run as root (use sudo)"
+        exit 1
+    fi
+}
+
+check_dependencies() {
+    print_info "Checking dependencies..."
+
+    local missing_deps=()
+
+    for cmd in git docker docker-compose curl systemctl; do
+        if ! command -v "$cmd" &> /dev/null; then
+            missing_deps+=("$cmd")
+        fi
+    done
+
+    if [[ ${#missing_deps[@]} -gt 0 ]]; then
+        print_error "Missing required dependencies: ${missing_deps[*]}"
+        print_info "Please install them first:"
+
+        if command -v apt-get &> /dev/null; then
+            echo "sudo apt-get update"
+            echo "sudo apt-get install -y git docker.io docker-compose curl systemd"
+        elif command -v yum &> /dev/null; then
+            echo "sudo yum install -y git docker docker-compose curl systemd"
+        elif command -v pacman &> /dev/null; then
+            echo "sudo pacman -S git docker docker-compose curl systemd"
+        fi
+
+        exit 1
+    fi
+
+    print_success "All dependencies are installed"
+}
+
+setup_docker() {
+    print_info "Setting up Docker..."
+
+    # Start and enable Docker service
+    systemctl start docker
+    systemctl enable docker
+
+    # Add current user to docker group if not root
+    if [[ -n "${SUDO_USER:-}" ]]; then
+        usermod -aG docker "$SUDO_USER"
+        print_info "Added $SUDO_USER to docker group (requires logout/login to take effect)"
+    fi
+
+    print_success "Docker setup completed"
+}
+
+clone_repository() {
+    print_info "Setting up repository..."
+
+    # Remove existing directory if it exists
+    if [[ -d "$REPO_DIR" ]]; then
+        print_warning "Repository directory already exists. Backing up..."
+        mv "$REPO_DIR" "$REPO_DIR.backup.$(date +%Y%m%d_%H%M%S)"
+    fi
+
+    # Clone repository
+    git clone "$REPO_URL" "$REPO_DIR" || {
+        print_error "Failed to clone repository. Please check the URL: $REPO_URL"
+        exit 1
+    }
+
+    cd "$REPO_DIR"
+
+    # Make scripts executable
+    chmod +x deploy/auto-deploy.sh
+    chmod +x deploy/install.sh
+
+    print_success "Repository cloned and configured"
+}
+
+configure_script() {
+    print_info "Configuring deployment script..."
+
+    # Create log directory
+    mkdir -p /var/log/tft-tracker
+    chown root:docker /var/log/tft-tracker
+    chmod 775 /var/log/tft-tracker
+
+    print_success "Script configuration completed"
+}
+
+install_service() {
+    print_info "Installing systemd service..."
+
+    # Copy service file
+    cp "$REPO_DIR/deploy/tft-tracker-deploy.service" "/etc/systemd/system/"
+
+    # Reload systemd
+    systemctl daemon-reload
+
+    # Enable service
+    systemctl enable "$SERVICE_NAME"
+
+    print_success "Systemd service installed and enabled"
+}
+
+configure_webhook() {
+    echo
+    print_info "Discord Webhook Configuration (Optional)"
+    echo "If you want to receive deployment notifications in Discord:"
+    echo "1. Create a webhook in your Discord server"
+    echo "2. Edit the service environment variables:"
+    echo "   sudo systemctl edit $SERVICE_NAME"
+    echo "3. Add the following content:"
+    echo "   [Service]"
+    echo "   Environment=WEBHOOK_URL=your_discord_webhook_url_here"
+    echo "   Environment=NOTIFICATION_ENABLED=true"
+    echo "4. Reload and restart the service:"
+    echo "   sudo systemctl daemon-reload"
+    echo "   sudo systemctl restart $SERVICE_NAME"
+    echo
+}
+
+create_management_script() {
+    print_info "Creating management script..."
+
+    cat > /usr/local/bin/tft-deploy << 'EOF'
+#!/bin/bash
+
+SERVICE_NAME="tft-tracker-deploy"
+REPO_DIR="/opt/tft-tracker"
+
+case "${1:-}" in
+    "start")
+        echo "Starting TFT Tracker deployment service..."
+        systemctl start "$SERVICE_NAME"
+        ;;
+    "stop")
+        echo "Stopping TFT Tracker deployment service..."
+        systemctl stop "$SERVICE_NAME"
+        ;;
+    "restart")
+        echo "Restarting TFT Tracker deployment service..."
+        systemctl restart "$SERVICE_NAME"
+        ;;
+    "status")
+        systemctl status "$SERVICE_NAME"
+        ;;
+    "logs")
+        journalctl -u "$SERVICE_NAME" -f
+        ;;
+    "deploy")
+        echo "Forcing immediate deployment..."
+        cd "$REPO_DIR"
+        sudo ./deploy/auto-deploy.sh --deploy
+        ;;
+    "check")
+        echo "Checking for updates..."
+        cd "$REPO_DIR"
+        sudo ./deploy/auto-deploy.sh --once
+        ;;
+    "health")
+        echo "Checking application health..."
+        docker-compose -f "$REPO_DIR/docker-compose.yml" ps
+        ;;
+    *)
+        echo "TFT Tracker Deployment Manager"
+        echo "Usage: $0 {start|stop|restart|status|logs|deploy|check|health}"
+        echo
+        echo "Commands:"
+        echo "  start   - Start the auto-deployment service"
+        echo "  stop    - Stop the auto-deployment service"
+        echo "  restart - Restart the auto-deployment service"
+        echo "  status  - Show service status"
+        echo "  logs    - Show service logs (follow mode)"
+        echo "  deploy  - Force immediate deployment"
+        echo "  check   - Check for updates once"
+        echo "  health  - Check application health"
+        exit 1
+        ;;
+esac
+EOF
+
+    chmod +x /usr/local/bin/tft-deploy
+    print_success "Management script created at /usr/local/bin/tft-deploy"
+}
+
+main() {
+    echo "TFT Tracker Auto-Deployment Installation"
+    echo "========================================"
+    echo
+
+    # Prompt for repository URL if not changed
+    if [[ "$REPO_URL" == "https://github.com/yourusername/tft-tracker.git" ]]; then
+        print_warning "Please update the REPO_URL in this script before running!"
+        read -p "Enter your GitHub repository URL: " REPO_URL
+        if [[ -z "$REPO_URL" ]]; then
+            print_error "Repository URL is required"
+            exit 1
+        fi
+    fi
+
+    print_info "Repository URL: $REPO_URL"
+    print_info "Installation directory: $REPO_DIR"
+    echo
+
+    # Confirm installation
+    read -p "Do you want to proceed with the installation? (y/N): " -n 1 -r
+    echo
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        print_info "Installation cancelled"
+        exit 0
+    fi
+
+    # Run installation steps
+    check_root
+    check_dependencies
+    setup_docker
+    clone_repository
+    configure_script
+    install_service
+    create_management_script
+    configure_webhook
+
+    echo
+    print_success "Installation completed successfully!"
+    echo
+    print_info "Next steps:"
+    echo "1. Update your .env file in $REPO_DIR if needed"
+    echo "2. Start the service: sudo tft-deploy start"
+    echo "3. Check status: sudo tft-deploy status"
+    echo "4. View logs: sudo tft-deploy logs"
+    echo
+    print_info "The service will automatically:"
+    echo "- Check for GitHub updates every 5 minutes"
+    echo "- Stop containers, pull changes, and restart on updates"
+    echo "- Perform health checks after deployment"
+    echo "- Rollback on failed deployments"
+    echo
+    print_warning "Note: If you added a user to the docker group, they need to logout and login again"
+}
+
+main "$@"
