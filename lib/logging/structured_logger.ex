@@ -119,8 +119,7 @@ defmodule Tft_tracker.Logging.StructuredLogger do
   def log_error(message, error, context \\ %{}, metadata \\ []) do
     enhanced_metadata = [
       error_type: error.__struct__ || :unknown,
-      error_message: Exception.message(error),
-      stacktrace: Exception.format_stacktrace(__STACKTRACE__)
+      error_message: Exception.message(error)
     ] ++ metadata
 
     log(:error, message, context, enhanced_metadata)

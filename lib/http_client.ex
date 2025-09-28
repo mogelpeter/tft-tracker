@@ -37,7 +37,7 @@ defmodule Tft_tracker.HttpClient do
                 Process.sleep(retry_after)
                 {:error, :rate_limited}
 
-              {:ok, %Response{status: status} = response} when status in [500, 502, 503, 504] ->
+              {:ok, %Response{status: status} = _response} when status in [500, 502, 503, 504] ->
                 Logger.warning("API server error #{status}, retrying...")
                 {:error, :server_error}
 

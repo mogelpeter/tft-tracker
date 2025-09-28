@@ -67,6 +67,16 @@ defmodule Tft_tracker.CircuitBreaker do
     end
   end
 
+  def handle_call(:get_state, _from, state) do
+    status = %{
+      state: state.state,
+      failure_count: state.failure_count,
+      failure_threshold: state.failure_threshold,
+      half_open_requests: state.half_open_requests
+    }
+    {:reply, status, state}
+  end
+
   defp execute_with_circuit_breaker(fun, state) do
     try do
       result = fun.()
@@ -76,13 +86,13 @@ defmodule Tft_tracker.CircuitBreaker do
         _ -> %{state | failure_count: 0}
       end
       {:reply, result, new_state}
-    catch
-      kind, reason ->
-        Logger.warning("Circuit breaker caught #{kind}: #{inspect(reason)}")
-        handle_failure(state)
     rescue
       error ->
         Logger.warning("Circuit breaker rescued error: #{inspect(error)}")
+        handle_failure(state)
+    catch
+      kind, reason ->
+        Logger.warning("Circuit breaker caught #{kind}: #{inspect(reason)}")
         handle_failure(state)
     end
   end
@@ -132,13 +142,4 @@ defmodule Tft_tracker.CircuitBreaker do
     GenServer.call(circuit_breaker, :get_state)
   end
 
-  def handle_call(:get_state, _from, state) do
-    status = %{
-      state: state.state,
-      failure_count: state.failure_count,
-      failure_threshold: state.failure_threshold,
-      half_open_requests: state.half_open_requests
-    }
-    {:reply, status, state}
-  end
 end
