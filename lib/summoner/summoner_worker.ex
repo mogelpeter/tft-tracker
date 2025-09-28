@@ -17,21 +17,38 @@ defmodule Tft_tracker.SummonerWorker do
 
   @impl true
   def init(init_args) do
-    Logger.info("Initializing Worker for Summoner #{init_args[:summoner_puuid]}... ")
+    alias Tft_tracker.Logging.StructuredLogger
+    alias Tft_tracker.Monitoring.MetricsCollector
+
+    puuid = init_args[:summoner_puuid]
+    context = StructuredLogger.create_context(
+      module: __MODULE__,
+      function: :init,
+      puuid: puuid
+    )
+
+    StructuredLogger.log_worker_event(:started, "Initializing summoner worker", context)
 
     state = %{
       supervisor_pid: init_args[:supervisor_pid],
-      summoner_puuid: init_args[:summoner_puuid],
+      summoner_puuid: puuid,
       live_game_data: %LiveGameData{},
       poller_pid: nil,
       gametag_pid: nil
     }
 
-    # Explizit die Worker starten, um sicherzustellen, dass sie ordnungsgemäß initialisiert werden
+    # Use send_after to avoid race conditions and ensure the process is fully initialized
+    Process.send_after(self(), :initialize_workers, 100)
+
+    MetricsCollector.record_worker_event(:summoner_worker, :started, puuid)
+    {:ok, state}
+  end
+
+  @impl true
+  def handle_info(:initialize_workers, state) do
     GenServer.cast(self(), :initialize_live_worker)
     GenServer.cast(self(), :initialize_gametag_worker)
-
-    {:ok, state}
+    {:noreply, state}
   end
 
   @impl true
@@ -104,53 +121,94 @@ defmodule Tft_tracker.SummonerWorker do
     if should_send_in_game_notification do
       # Prüfe vorher, ob der Summoner noch in der Datenbank existiert
       if summoner_still_exists?(state.summoner_puuid) do
-        Logger.debug("Summoner is now in a game: #{new_game_data.game_id}")
-        guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]})
-        channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
+        alias Tft_tracker.Logging.StructuredLogger
 
-        # Spieler-Daten abrufen, inklusive Tag für vollständigen Namen
-        game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
-        Logger.debug("Preparing to send game alert for #{game_tag.game_name}##{game_tag.tag_line} to #{length(channel_ids)} channels")
-
-        # Fetch summoner rank data from Redis or API, specific for the current queue
-        platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, state[:summoner_puuid]})
-        platform_atom = String.to_atom(platform)
-
-        # Get rank specifically for the current queue using puuid
-        rank_data = if platform do
-          case HttpClient.get_summoner_rank(state[:summoner_puuid], platform_atom, new_game_data.queue_id) do
-            {:ok, data} ->
-              # Save current rank data with game ID to use for LP comparison when game ends
-              GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data})
-              Logger.info("Saved pre-game rank for #{state[:summoner_puuid]}: #{data["tier"]} #{data["rank"]} (#{data["leaguePoints"]} LP)")
-              data
-            _ ->
-              # Fallback to Solo Queue rank if no specific rank found
-              case HttpClient.get_summoner_rank(state[:summoner_puuid], platform_atom) do
-                {:ok, data} ->
-                  # Save fallback rank data
-                  GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data})
-                  Logger.info("Saved fallback pre-game rank for #{state[:summoner_puuid]}: #{data["tier"]} #{data["rank"]} (#{data["leaguePoints"]} LP)")
-                  data
-                _ -> nil
-              end
-          end
-        else
-          nil
-        end
-
-        # Embed erstellen mit vollständigem Namen (inkl. Tag) und Rank-Daten
-        # Übergeben der Platform für lolchess.gg Link
-        embed = Embeds.InGame.create_embed(
-          new_game_data.queue_id,
-          game_tag.game_name,
-          new_game_data.icon_id,
-          game_tag.tag_line,
-          rank_data,
-          platform_atom
+        context = StructuredLogger.create_context(
+          module: __MODULE__,
+          function: :handle_info,
+          puuid: state.summoner_puuid,
+          game_id: new_game_data.game_id
         )
 
-        Tft_tracker.AlertsDispatcher.dispatch_embed(embed, channel_ids)
+        StructuredLogger.log_summoner_event(state.summoner_puuid, "Summoner entered game", new_game_data.game_id, context)
+
+        try do
+          guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]}, 5000)
+          channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids}, 5000)
+
+          # Spieler-Daten abrufen, inklusive Tag für vollständigen Namen
+          game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
+
+          case game_tag do
+            %{game_name: game_name, tag_line: tag_line} when is_binary(game_name) and is_binary(tag_line) ->
+              StructuredLogger.log(:debug, "Preparing to send game alert", context, [
+                summoner_name: "#{game_name}##{tag_line}",
+                channel_count: length(channel_ids)
+              ])
+
+              # Fetch summoner rank data from Redis or API, specific for the current queue
+              platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, state[:summoner_puuid]}, 5000)
+              platform_atom = if platform, do: String.to_atom(platform), else: nil
+
+              # Get rank specifically for the current queue using puuid
+              rank_data = if platform_atom do
+                case HttpClient.get_summoner_rank(state[:summoner_puuid], platform_atom, new_game_data.queue_id) do
+                  {:ok, data} ->
+                    # Save current rank data with game ID to use for LP comparison when game ends
+                    try do
+                      GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data}, 5000)
+                      StructuredLogger.log(:info, "Saved pre-game rank", context, [
+                        tier: data["tier"],
+                        rank: data["rank"],
+                        lp: data["leaguePoints"]
+                      ])
+                    rescue
+                      e -> StructuredLogger.log_error("Failed to save pre-game rank", e, context)
+                    end
+                    data
+                  _ ->
+                    # Fallback to Solo Queue rank if no specific rank found
+                    case HttpClient.get_summoner_rank(state[:summoner_puuid], platform_atom) do
+                      {:ok, data} ->
+                        # Save fallback rank data
+                        try do
+                          GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data}, 5000)
+                          StructuredLogger.log(:info, "Saved fallback pre-game rank", context, [
+                            tier: data["tier"],
+                            rank: data["rank"],
+                            lp: data["leaguePoints"]
+                          ])
+                        rescue
+                          e -> StructuredLogger.log_error("Failed to save fallback rank", e, context)
+                        end
+                        data
+                      _ -> nil
+                    end
+                end
+              else
+                nil
+              end
+
+              # Embed erstellen mit vollständigem Namen (inkl. Tag) und Rank-Daten
+              # Übergeben der Platform für lolchess.gg Link
+              embed = Embeds.InGame.create_embed(
+                new_game_data.queue_id,
+                game_name,
+                new_game_data.icon_id,
+                tag_line,
+                rank_data,
+                platform_atom
+              )
+
+              Tft_tracker.AlertsDispatcher.dispatch_embed(embed, channel_ids)
+
+            _ ->
+              StructuredLogger.log(:warning, "Failed to get valid game tag for summoner", context)
+          end
+        rescue
+          e ->
+            StructuredLogger.log_error("Error processing in-game notification", e, context)
+        end
       end
     end
 
@@ -160,17 +218,32 @@ defmodule Tft_tracker.SummonerWorker do
   
   @impl true
   def terminate(reason, state) do
-    Logger.info("Terminating summoner worker for #{state.summoner_puuid} with reason: #{inspect(reason)}")
-    
-    # Beenden aller Worker, wenn sie existieren
-    if state.poller_pid && Process.alive?(state.poller_pid) do
-      Process.exit(state.poller_pid, :kill)
+    alias Tft_tracker.Logging.StructuredLogger
+    alias Tft_tracker.Monitoring.MetricsCollector
+
+    context = StructuredLogger.create_context(
+      module: __MODULE__,
+      function: :terminate,
+      puuid: state.summoner_puuid
+    )
+
+    StructuredLogger.log(:info, "Terminating summoner worker", context, [
+      reason: reason,
+      poller_alive: state.poller_pid && Process.alive?(state.poller_pid),
+      gametag_alive: state.gametag_pid && Process.alive?(state.gametag_pid)
+    ])
+
+    # Gracefully terminate child workers via supervisor
+    if state.supervisor_pid && Process.alive?(state.supervisor_pid) do
+      children = DynamicSupervisor.which_children(state.supervisor_pid)
+      Enum.each(children, fn {_id, child_pid, _type, _modules} ->
+        if is_pid(child_pid) && child_pid != self() do
+          DynamicSupervisor.terminate_child(state.supervisor_pid, child_pid)
+        end
+      end)
     end
-    
-    if state.gametag_pid && Process.alive?(state.gametag_pid) do
-      Process.exit(state.gametag_pid, :kill)
-    end
-    
+
+    MetricsCollector.record_worker_event(:summoner_worker, :stopped, state.summoner_puuid)
     :normal
   end
 

@@ -18,12 +18,17 @@ defmodule Tft_tracker.HttpClient do
 
   # Helper function to make API requests with rate limiting and retry logic
   defp make_api_request(req, url, options \\ []) do
+    alias Tft_tracker.Logging.StructuredLogger
+    alias Tft_tracker.Monitoring.MetricsCollector
+
     bucket_key = "#{@rate_limit_bucket}:#{:erlang.phash2(req.options.base_url)}"
 
     case Hammer.check_rate(bucket_key, @rate_limit_scale, @rate_limit_limit) do
       {:allow, _count} ->
         # Use circuit breaker to protect against cascading failures
-        case Tft_tracker.CircuitBreaker.call(fn ->
+        start_time = System.monotonic_time(:millisecond)
+
+        result = case Tft_tracker.CircuitBreaker.call(fn ->
           retry with: exponential_backoff() |> randomize |> cap(@retry_delay_ms * 8) |> Stream.take(@max_retries) do
             case Req.get(req, [{:url, url} | options]) do
               {:ok, %Response{status: 429} = response} ->
@@ -65,6 +70,17 @@ defmodule Tft_tracker.HttpClient do
             {:error, :circuit_open}
           {:error, reason} -> {:error, reason}
         end
+
+        # Record metrics
+        end_time = System.monotonic_time(:millisecond)
+        duration = end_time - start_time
+        status = case result do
+          {:ok, _} -> :success
+          {:error, _} -> :error
+        end
+        MetricsCollector.record_api_call(:riot_api, url, duration, status)
+
+        result
 
       {:deny, _limit} ->
         Logger.warning("Rate limit exceeded for bucket #{bucket_key}")

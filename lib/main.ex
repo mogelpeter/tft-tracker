@@ -6,6 +6,8 @@ defmodule Tft_tracker.Main do
     # Start Redis first as it's a critical dependency
     children = [
       Tft_tracker.RedisWorker,
+      # Monitoring and metrics collection
+      Tft_tracker.Monitoring.MetricsCollector,
       # Rate limiting for API calls
       {Hammer.Backend.ETS, [
         ets_table_name: :hammer_backend_ets_buckets,
