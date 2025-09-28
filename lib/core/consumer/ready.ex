@@ -85,19 +85,32 @@ defmodule Tft_tracker.Consumer.Ready do
 
   defp add_command_with_retry(command_name, module, guild_id, display_name, retries \\ 3) do
     try do
-      # Use Task.async with timeout to better control the operation
-      task = Task.async(fn ->
-        Nosedrum.Storage.Dispatcher.add_command(command_name, module, guild_id)
+      # Wrap the call with timeout protection using Process.spawn_link and receive
+      parent = self()
+
+      pid = spawn_link(fn ->
+        try do
+          result = Nosedrum.Storage.Dispatcher.add_command(command_name, module, guild_id)
+          send(parent, {:success, result})
+        catch
+          kind, reason ->
+            send(parent, {:error, {kind, reason}})
+        rescue
+          error ->
+            send(parent, {:error, {:rescue, error}})
+        end
       end)
 
-      case Task.yield(task, 30_000) do # 30 second timeout
-        {:ok, result} ->
+      receive do
+        {:success, result} ->
           Logger.debug("Successfully added command #{display_name} for guild #{guild_id}")
           result
-        nil ->
-          # Task didn't complete within timeout
-          Task.shutdown(task, :brutal_kill)
-          raise "Command registration timeout"
+        {:error, {kind, reason}} ->
+          exit({kind, reason})
+      after
+        30_000 -> # 30 second timeout
+          Process.exit(pid, :kill)
+          raise "Command registration timeout after 30 seconds"
       end
     catch
       :exit, {:timeout, _} ->
