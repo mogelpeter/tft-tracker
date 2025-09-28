@@ -9,7 +9,8 @@ defmodule Tft_tracker.Consumer.Ready do
     "track" => Commands.Track,
     "untrack" => Commands.Untrack,
     "set_channel" => Commands.SetChannel,
-    "trackedlist" => Commands.Trackedlist
+    "trackedlist" => Commands.Trackedlist,
+    "profile" => Commands.Profile
     # Removed "logchannel" and "debug_logs" commands
   }
 

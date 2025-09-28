@@ -96,6 +96,16 @@ defmodule Tft_tracker.RedisWorker do
     {:reply, result, state}
   end
 
+  def handle_call({:get_summoner_name, puuid}, _from, state) do
+    result = get_summoner_name(state.redix_pid, puuid)
+    {:reply, result, state}
+  end
+
+  def handle_call({:get_summoner_tag, puuid}, _from, state) do
+    result = get_summoner_tag(state.redix_pid, puuid)
+    {:reply, result, state}
+  end
+
   @impl true
   def handle_call({:set_summoner_icon_id, puuid, icon_id}, _from, state) do
     result = set_summoner_icon_id(state.redix_pid, puuid, icon_id)
@@ -532,6 +542,32 @@ defmodule Tft_tracker.RedisWorker do
     rescue
       e ->
         Logger.error("Exception deleting game message IDs: #{inspect(e)}")
+        nil
+    end
+  end
+
+  # Get summoner name
+  @spec get_summoner_name(pid(), String.t()) :: String.t() | nil
+  defp get_summoner_name(redix_pid, puuid) do
+    Logger.debug("Fetching summoner name for #{puuid}")
+    try do
+      Redix.command!(redix_pid, ["GET", "summoner:#{puuid}:name"], timeout: @redis_timeout)
+    rescue
+      e ->
+        Logger.error("Exception fetching summoner name: #{inspect(e)}")
+        nil
+    end
+  end
+
+  # Get summoner tag
+  @spec get_summoner_tag(pid(), String.t()) :: String.t() | nil
+  defp get_summoner_tag(redix_pid, puuid) do
+    Logger.debug("Fetching summoner tag for #{puuid}")
+    try do
+      Redix.command!(redix_pid, ["GET", "summoner:#{puuid}:tag"], timeout: @redis_timeout)
+    rescue
+      e ->
+        Logger.error("Exception fetching summoner tag: #{inspect(e)}")
         nil
     end
   end
