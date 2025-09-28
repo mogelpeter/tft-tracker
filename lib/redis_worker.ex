@@ -216,12 +216,23 @@ defmodule Tft_tracker.RedisWorker do
 
   @spec get_tracked_summoners(pid()) :: list()
   defp get_tracked_summoners(redix_pid) do
-    Logger.debug("Fetching all stored tracked summoners...")
+    Logger.info("Fetching all stored tracked summoners from Redis...")
     try do
-      Redix.command!(redix_pid, ["SMEMBERS", "summoners"], timeout: @redis_timeout)
+      result = Redix.command!(redix_pid, ["SMEMBERS", "summoners"], timeout: @redis_timeout)
+      Logger.info("Redis returned #{length(result)} tracked summoners")
+      if length(result) > 0 do
+        Logger.debug("Tracked summoners from Redis: #{inspect(result)}")
+      else
+        Logger.info("No tracked summoners found in Redis")
+      end
+      result
     rescue
-      e -> 
+      e ->
         Logger.error("Exception fetching tracked summoners: #{inspect(e)}")
+        []
+    catch
+      :exit, reason ->
+        Logger.error("Redis timeout or exit while fetching tracked summoners: #{inspect(reason)}")
         []
     end
   end

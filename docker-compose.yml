@@ -27,6 +27,7 @@ services:
       TZ: Europe/Berlin
     volumes:
       - redis_data:/data
+    command: redis-server --appendonly yes --appendfsync everysec --save 60 1000
     networks:
       - tft_tracker_network
     restart: unless-stopped

@@ -7,19 +7,68 @@ defmodule Tft_tracker.SummonersManager do
     GenServer.start_link(__MODULE__, init_arg, name: __MODULE__)
   end
 
+  @doc """
+  Manually trigger a restart of all summoners from the database.
+  Useful for recovery scenarios or debugging.
+  """
+  def restart_all_summoners() do
+    GenServer.cast(__MODULE__, :restart_all_summoners)
+  end
+
   @impl true
   def init(_init_arg) do
     Logger.notice("Initializing Summoners Manager... ")
-    GenServer.cast(self(), :start_all_summoners)
+    # Delay startup to ensure Redis is fully ready
+    Process.send_after(self(), :start_all_summoners, 2000)
     {:ok, %{}}
   end
 
   @impl true
+  def handle_info(:start_all_summoners, state) do
+    Logger.info("Starting all summoners from database...")
+
+    try do
+      children = Tft_tracker.SummonersDbFetcher.fetch_db_summoners()
+      Logger.info("Found #{length(children)} summoners to start")
+
+      if length(children) > 0 do
+        Enum.each(children, fn children_info ->
+          Logger.info("Starting summoner: #{children_info.puuid}")
+          case start_summoner(children_info.puuid, children_info.child_spec) do
+            :ok ->
+              Logger.info("Successfully started summoner: #{children_info.puuid}")
+            {:error, {:already_started, _pid}} ->
+              Logger.info("Summoner #{children_info.puuid} already started")
+            {:error, reason} ->
+              Logger.error("Failed to start summoner #{children_info.puuid}: #{inspect(reason)}")
+          end
+        end)
+        Logger.info("Finished starting all summoners")
+      else
+        Logger.info("No summoners found in database to start")
+      end
+    rescue
+      e ->
+        Logger.error("Error during summoner startup: #{inspect(e)}")
+        # Retry after 5 seconds if there was an error
+        Process.send_after(self(), :start_all_summoners, 5000)
+    end
+
+    {:noreply, state}
+  end
+
+  # Keep the cast handler for backward compatibility but delegate to info handler
+  @impl true
   def handle_cast(:start_all_summoners, state) do
-    children = Tft_tracker.SummonersDbFetcher.fetch_db_summoners()
-    Enum.each(children, fn children_info ->
-      start_summoner(children_info.puuid, children_info.child_spec)
-    end)
+    send(self(), :start_all_summoners)
+    {:noreply, state}
+  end
+
+  # Manual trigger for restarting summoners (useful for debugging/recovery)
+  @impl true
+  def handle_cast(:restart_all_summoners, state) do
+    Logger.info("Manual restart of all summoners requested")
+    send(self(), :start_all_summoners)
     {:noreply, state}
   end
 
