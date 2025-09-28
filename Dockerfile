@@ -18,7 +18,7 @@ RUN mix local.hex --force && \
 # Copy source code
 COPY . .
 
-# Compile the project
-RUN mix compile
+# Get dependencies again in case mix.exs changed, then compile
+RUN mix deps.get && mix compile
 
 CMD ["iex", "-S", "mix"]
