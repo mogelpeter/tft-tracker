@@ -19,9 +19,19 @@ defmodule Tft_tracker.Consumer.Ready do
 
   @spec handle(map()) :: :ok
   def handle(data) do
-    Enum.each(data.guilds, fn guild ->
-      :ok = cleanup_and_load_commands(guild.id)
+    # Load commands asynchronously to avoid timeouts
+    Task.start(fn ->
+      Enum.each(data.guilds, fn guild ->
+        try do
+          cleanup_and_load_commands(guild.id)
+          Logger.info("Successfully loaded commands for guild #{guild.id}")
+        rescue
+          e ->
+            Logger.error("Failed to load commands for guild #{guild.id}: #{inspect(e)}")
+        end
+      end)
     end)
+
     Logger.notice("⚡ Logged in and ready, seeing `#{length(data.guilds)}` guilds.")
     :ok = Api.update_status(:online, "Teamfight Tactics")
   end
@@ -52,7 +62,11 @@ defmodule Tft_tracker.Consumer.Ready do
   defp load_commands(guild_id) do
     [@commands]
     |> Stream.concat()
-    |> Enum.each(&load_command(&1, guild_id))
+    |> Enum.each(fn command ->
+      load_command(command, guild_id)
+      # Small delay to prevent overwhelming the dispatcher
+      Process.sleep(100)
+    end)
   end
 
   defp load_command({name, cog}, guild_id) do
@@ -60,12 +74,32 @@ defmodule Tft_tracker.Consumer.Ready do
       # It's a command with subcommands
       true ->
         Enum.each(cog, fn {subname, module} ->
-          Nosedrum.Storage.Dispatcher.add_command([name, subname], module, guild_id)
+          try do
+            Nosedrum.Storage.Dispatcher.add_command([name, subname], module, guild_id)
+          catch
+            :exit, {:timeout, _} ->
+              Logger.error("Timeout adding subcommand #{name}/#{subname} for guild #{guild_id}")
+            :exit, reason ->
+              Logger.error("Exit when adding subcommand #{name}/#{subname}: #{inspect(reason)}")
+          rescue
+            e ->
+              Logger.error("Failed to add subcommand #{name}/#{subname}: #{inspect(e)}")
+          end
         end)
 
       # It's a plain command
       false ->
-        Nosedrum.Storage.Dispatcher.add_command(name, cog, guild_id)
+        try do
+          Nosedrum.Storage.Dispatcher.add_command(name, cog, guild_id)
+        catch
+          :exit, {:timeout, _} ->
+            Logger.error("Timeout adding command #{name} for guild #{guild_id}")
+          :exit, reason ->
+            Logger.error("Exit when adding command #{name}: #{inspect(reason)}")
+        rescue
+          e ->
+            Logger.error("Failed to add command #{name}: #{inspect(e)}")
+        end
     end
   end
 end
