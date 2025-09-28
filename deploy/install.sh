@@ -13,7 +13,7 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Configuration
-REPO_URL="https://github.com/yourusername/tft-tracker.git"  # Update this!
+REPO_URL="https://github.com/mogelpeter/tft-tracker.git"  # Update this!
 REPO_DIR="/opt/tft-tracker"
 SERVICE_NAME="tft-tracker-deploy"
 
