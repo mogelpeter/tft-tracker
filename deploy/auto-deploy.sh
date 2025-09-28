@@ -11,7 +11,7 @@ set -euo pipefail  # Exit on any error, undefined variable, or pipe failure
 
 # Repository configuration
 REPO_DIR="/opt/tft-tracker"
-REPO_URL="https://github.com/mogelpeter/tft-tracker.git"  # Update with your actual repo URL
+REPO_URL="git@github.com:mogelpeter/tft-tracker.git"  # SSH URL for authentication-free pulls
 BRANCH="main"
 
 # Docker configuration
@@ -123,8 +123,22 @@ check_dependencies() {
 init_repository() {
     if [[ ! -d "$REPO_DIR" ]]; then
         log_info "Repository directory doesn't exist. Cloning..."
+
+        # Test SSH connection first
+        if ! ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1 | grep -q "successfully authenticated"; then
+            log_error "SSH key authentication to GitHub failed"
+            log_error "Please ensure your SSH key is added to GitHub and the SSH agent is running"
+            log_info "SSH key setup instructions:"
+            log_info "1. Generate SSH key: ssh-keygen -t ed25519 -C \"your_email@example.com\""
+            log_info "2. Add to SSH agent: ssh-add ~/.ssh/id_ed25519"
+            log_info "3. Add public key to GitHub: https://github.com/settings/keys"
+            log_info "4. Test connection: ssh -T git@github.com"
+            exit 1
+        fi
+
         git clone "$REPO_URL" "$REPO_DIR" || {
             log_error "Failed to clone repository"
+            log_error "If authentication failed, check your SSH key setup"
             exit 1
         }
         cd "$REPO_DIR"
@@ -376,6 +390,23 @@ monitor_and_deploy() {
 trap handle_sigterm SIGTERM
 trap handle_sigint SIGINT
 
+# Setup SSH agent for the service
+setup_ssh_agent() {
+    if [[ -z "${SSH_AUTH_SOCK:-}" ]]; then
+        log_info "Setting up SSH agent..."
+        eval "$(ssh-agent -s)" > /dev/null
+
+        # Add SSH keys if they exist
+        for key in ~/.ssh/id_rsa ~/.ssh/id_ed25519 ~/.ssh/id_ecdsa; do
+            if [[ -f "$key" ]]; then
+                ssh-add "$key" 2>/dev/null || log_warning "Failed to add SSH key: $key"
+            fi
+        done
+
+        log_info "SSH agent configured"
+    fi
+}
+
 # Main execution
 main() {
     setup_logging
@@ -383,6 +414,7 @@ main() {
 
     check_permissions
     check_dependencies
+    setup_ssh_agent
     init_repository
 
     # If running with --once flag, check and deploy once then exit

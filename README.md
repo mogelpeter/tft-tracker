@@ -286,18 +286,37 @@ exit
 sudo su - tfttracker
 ```
 
-#### 3. Clone and Setup the Project
+#### 3. Setup SSH Key Authentication
 
 ```bash
-# Clone the repository
-git clone https://github.com/mogelpeter/tft-tracker.git
+# Generate SSH key (if you don't have one)
+ssh-keygen -t ed25519 -C "your_email@example.com"
+
+# Add to SSH agent
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/id_ed25519
+
+# Copy public key content
+cat ~/.ssh/id_ed25519.pub
+# Copy the output and add it to GitHub: https://github.com/settings/keys
+
+# Test SSH connection
+ssh -T git@github.com
+# You should see: "Hi username! You've successfully authenticated"
+```
+
+#### 4. Clone and Setup the Project
+
+```bash
+# Clone the repository using SSH
+git clone git@github.com:mogelpeter/tft-tracker.git
 cd tft-tracker
 
 # Create environment file
 cp .env.example .env
 ```
 
-#### 4. Configure Environment Variables
+#### 5. Configure Environment Variables
 
 Edit the `.env` file with your credentials:
 
@@ -317,7 +336,7 @@ REDIS_PORT=6379
 - **Discord Bot Token**: https://discord.com/developers/applications
 - **Riot API Key**: https://developer.riotgames.com/
 
-#### 5. Deploy the Bot
+#### 6. Deploy the Bot
 
 ```bash
 # Build and start containers
@@ -330,7 +349,7 @@ docker-compose ps
 docker-compose logs -f tft_tracker
 ```
 
-#### 6. Configure Firewall (if using UFW)
+#### 7. Configure Firewall (if using UFW)
 
 ```bash
 # Allow SSH (if not already done)
@@ -343,7 +362,22 @@ sudo ufw allow from 127.0.0.1 to any port 6379
 sudo ufw enable
 ```
 
-#### 7. Setup Auto-restart on Boot
+#### 8. Configure SSH Keys for Root User
+
+The auto-deployment service runs as root and needs SSH key access:
+
+```bash
+# Copy your SSH key to root user
+sudo cp ~/.ssh/id_ed25519* /root/.ssh/
+sudo chown root:root /root/.ssh/id_ed25519*
+sudo chmod 600 /root/.ssh/id_ed25519
+sudo chmod 644 /root/.ssh/id_ed25519.pub
+
+# Test SSH connection as root
+sudo ssh -T git@github.com
+```
+
+#### 9. Setup Auto-restart on Boot
 
 Create a systemd service:
 
@@ -379,7 +413,7 @@ sudo systemctl enable tft-tracker.service
 sudo systemctl start tft-tracker.service
 ```
 
-#### 8. Monitoring and Maintenance
+#### 10. Monitoring and Maintenance
 
 **Check bot status:**
 ```bash
@@ -408,7 +442,7 @@ cp backup-YYYYMMDD.rdb redis-volume/dump.rdb
 docker-compose up -d
 ```
 
-#### 9. Troubleshooting
+#### 11. Troubleshooting
 
 **Container won't start:**
 ```bash
@@ -443,7 +477,7 @@ sudo mkswap /swapfile
 sudo swapon /swapfile
 ```
 
-#### 10. Security Best Practices
+#### 12. Security Best Practices
 
 ```bash
 # Secure SSH (optional)
@@ -459,7 +493,7 @@ sudo dpkg-reconfigure unattended-upgrades
 echo "0 2 * * * docker system prune -f" | crontab -
 ```
 
-#### 11. Domain Setup (Optional)
+#### 13. Domain Setup (Optional)
 
 If you want to monitor your bot via a web interface:
 

@@ -22,6 +22,8 @@ RestartSec=10
 Environment=CHECK_INTERVAL=300
 Environment=WEBHOOK_URL=
 Environment=NOTIFICATION_ENABLED=false
+Environment=SSH_AUTH_SOCK=/tmp/ssh-agent-socket
+Environment=HOME=/root
 
 # Security settings
 NoNewPrivileges=true

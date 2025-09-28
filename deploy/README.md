@@ -15,19 +15,39 @@ This directory contains scripts for automatically deploying the TFT Tracker bot 
 
 ## Quick Setup
 
-### 1. Update Repository URL
+### 1. SSH Key Setup (Required)
 
-Edit the `REPO_URL` in `install.sh`:
+The deployment system uses SSH for authentication-free Git operations. Set up your SSH key first:
 
 ```bash
-REPO_URL="https://github.com/mogelpeter/tft-tracker.git"
+# Generate SSH key (if you don't have one)
+ssh-keygen -t ed25519 -C "your_email@example.com"
+
+# Add to SSH agent
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/id_ed25519
+
+# Copy public key and add to GitHub
+cat ~/.ssh/id_ed25519.pub
+# Go to https://github.com/settings/keys and add the public key
+
+# Test SSH connection
+ssh -T git@github.com
 ```
 
-### 2. Run Installation
+### 2. Repository Configuration
+
+The scripts are already configured to use SSH authentication:
 
 ```bash
-# Clone your repository
-git clone https://github.com/mogelpeter/tft-tracker.git
+REPO_URL="git@github.com:mogelpeter/tft-tracker.git"
+```
+
+### 3. Run Installation
+
+```bash
+# Clone your repository using SSH
+git clone git@github.com:mogelpeter/tft-tracker.git
 cd tft-tracker/deploy
 
 # Make scripts executable
@@ -37,7 +57,7 @@ chmod +x *.sh
 sudo ./install.sh
 ```
 
-### 3. Start the Service
+### 4. Start the Service
 
 ```bash
 sudo tft-deploy start
@@ -283,6 +303,36 @@ docker system prune -f
 # Clean old log files
 sudo find /var/log/tft-tracker -name "*.log.old" -mtime +7 -delete
 ```
+
+## SSH Key Configuration for Service
+
+The auto-deployment service runs as root and needs access to your SSH keys for GitHub authentication.
+
+### Option 1: Copy SSH Keys to Root User (Recommended)
+
+```bash
+# Copy your SSH key to root user
+sudo cp ~/.ssh/id_ed25519* /root/.ssh/
+sudo chown root:root /root/.ssh/id_ed25519*
+sudo chmod 600 /root/.ssh/id_ed25519
+sudo chmod 644 /root/.ssh/id_ed25519.pub
+
+# Test SSH connection as root
+sudo ssh -T git@github.com
+```
+
+### Option 2: Use SSH Agent Forwarding
+
+```bash
+# Edit the systemd service to use your SSH agent
+sudo systemctl edit tft-tracker-deploy
+
+# Add the following:
+[Service]
+Environment=SSH_AUTH_SOCK=/tmp/ssh-agent-socket
+```
+
+Then set up SSH agent forwarding in your session.
 
 ## Advanced Usage
 

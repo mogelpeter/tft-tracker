@@ -13,7 +13,7 @@ BLUE='\033[0;34m'
 NC='\033[0m' # No Color
 
 # Configuration
-REPO_URL="https://github.com/mogelpeter/tft-tracker.git"  # Update this!
+REPO_URL="git@github.com:mogelpeter/tft-tracker.git"  # SSH URL for authentication-free pulls
 REPO_DIR="/opt/tft-tracker"
 SERVICE_NAME="tft-tracker-deploy"
 
@@ -52,12 +52,37 @@ get_docker_compose_cmd() {
     fi
 }
 
+check_ssh_access() {
+    print_info "Checking SSH access to GitHub..."
+
+    # Test SSH connection to GitHub
+    if ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1 | grep -q "successfully authenticated"; then
+        print_success "SSH key authentication to GitHub is working"
+        return 0
+    else
+        print_warning "SSH key authentication to GitHub failed"
+        print_info "Please ensure your SSH key is added to GitHub and the SSH agent is running"
+        print_info "To set up SSH key authentication:"
+        echo "1. Generate SSH key (if not exists): ssh-keygen -t ed25519 -C \"your_email@example.com\""
+        echo "2. Add to SSH agent: ssh-add ~/.ssh/id_ed25519"
+        echo "3. Copy public key: cat ~/.ssh/id_ed25519.pub"
+        echo "4. Add to GitHub: https://github.com/settings/keys"
+        echo "5. Test connection: ssh -T git@github.com"
+        echo
+        read -p "Do you want to continue anyway? (y/N): " -n 1 -r
+        echo
+        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+            exit 1
+        fi
+    fi
+}
+
 check_dependencies() {
     print_info "Checking dependencies..."
 
     local missing_deps=()
 
-    for cmd in git docker curl systemctl; do
+    for cmd in git docker curl systemctl ssh; do
         if ! command -v "$cmd" &> /dev/null; then
             missing_deps+=("$cmd")
         fi
@@ -74,11 +99,11 @@ check_dependencies() {
 
         if command -v apt-get &> /dev/null; then
             echo "sudo apt-get update"
-            echo "sudo apt-get install -y git docker.io docker-compose curl systemd"
+            echo "sudo apt-get install -y git docker.io docker-compose curl systemd openssh-client"
         elif command -v yum &> /dev/null; then
-            echo "sudo yum install -y git docker docker-compose curl systemd"
+            echo "sudo yum install -y git docker docker-compose curl systemd openssh-clients"
         elif command -v pacman &> /dev/null; then
-            echo "sudo pacman -S git docker docker-compose curl systemd"
+            echo "sudo pacman -S git docker docker-compose curl systemd openssh"
         fi
 
         print_info "Note: Modern Docker installations include 'docker compose' as a built-in command"
@@ -278,6 +303,7 @@ main() {
     # Run installation steps
     check_root
     check_dependencies
+    check_ssh_access
     setup_docker
     clone_repository
     configure_script
