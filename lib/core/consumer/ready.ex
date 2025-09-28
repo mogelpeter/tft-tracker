@@ -64,8 +64,8 @@ defmodule Tft_tracker.Consumer.Ready do
     |> Stream.concat()
     |> Enum.each(fn command ->
       load_command(command, guild_id)
-      # Small delay to prevent overwhelming the dispatcher
-      Process.sleep(100)
+      # Increased delay to prevent overwhelming the dispatcher
+      Process.sleep(500)
     end)
   end
 
@@ -90,7 +90,7 @@ defmodule Tft_tracker.Consumer.Ready do
         Nosedrum.Storage.Dispatcher.add_command(command_name, module, guild_id)
       end)
 
-      case Task.yield(task, 10_000) do # 10 second timeout
+      case Task.yield(task, 30_000) do # 30 second timeout
         {:ok, result} ->
           Logger.debug("Successfully added command #{display_name} for guild #{guild_id}")
           result
@@ -112,7 +112,7 @@ defmodule Tft_tracker.Consumer.Ready do
 
   defp handle_command_retry(command_name, module, guild_id, display_name, retries, reason) when retries > 0 do
     Logger.warning("Failed to add command #{display_name} for guild #{guild_id} (#{reason}), retrying... (#{retries} attempts left)")
-    Process.sleep(1000) # Wait 1 second before retry
+    Process.sleep(3000) # Wait 3 seconds before retry
     add_command_with_retry(command_name, module, guild_id, display_name, retries - 1)
   end
 

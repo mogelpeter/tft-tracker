@@ -19,7 +19,7 @@ defmodule Tft_tracker.Commands.Trackedlist do
       embed = display_all_tracked_summoners(guild_id)
       
       # Send response as ephemeral
-      [embeds: [embed], ephemeral: true]
+      [embeds: [embed], flags: 64] # 64 = EPHEMERAL flag
     else
       # No admin permissions
       embed = %Nostrum.Struct.Embed{}
@@ -29,7 +29,7 @@ defmodule Tft_tracker.Commands.Trackedlist do
         |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
         |> put_color(DiscordHelpers.error_color())
       
-      [embeds: [embed], ephemeral: true]
+      [embeds: [embed], flags: 64] # 64 = EPHEMERAL flag
     end
   end
   
