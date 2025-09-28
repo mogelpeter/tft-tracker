@@ -28,32 +28,58 @@ defmodule Tft_tracker.AlertsDispatcher do
       # Use Task.Supervisor for better error handling and monitoring
       Enum.each(valid_channel_ids, fn channel_id ->
         Task.start(fn ->
-          start_time = System.monotonic_time(:millisecond)
-
-          case send_embed_safe(channel_id, embed) do
-            :ok ->
-              end_time = System.monotonic_time(:millisecond)
-              duration = end_time - start_time
-
-              StructuredLogger.log(:debug, "Successfully sent embed to channel", context, [
-                channel_id: channel_id,
-                duration_ms: duration
-              ])
-              MetricsCollector.record_performance("discord_message_send", duration, %{channel_id: channel_id})
-
-            {:error, reason} ->
-              end_time = System.monotonic_time(:millisecond)
-              duration = end_time - start_time
-
-              StructuredLogger.log(:warning, "Failed to send embed to channel", context, [
-                channel_id: channel_id,
-                error: reason,
-                duration_ms: duration
-              ])
-              MetricsCollector.record_error(:discord_send_failure, __MODULE__, %{channel_id: channel_id})
-          end
+          send_embed_with_retry(channel_id, embed, context, 3)
         end)
       end)
+    end
+  end
+
+  # Send embed with retry mechanism
+  defp send_embed_with_retry(channel_id, embed, context, retries_left) do
+    start_time = System.monotonic_time(:millisecond)
+
+    case send_embed_safe(channel_id, embed) do
+      :ok ->
+        end_time = System.monotonic_time(:millisecond)
+        duration = end_time - start_time
+
+        alias Tft_tracker.Logging.StructuredLogger
+        alias Tft_tracker.Monitoring.MetricsCollector
+
+        StructuredLogger.log(:debug, "Successfully sent embed to channel", context, [
+          channel_id: channel_id,
+          duration_ms: duration
+        ])
+        MetricsCollector.record_performance("discord_message_send", duration, %{channel_id: channel_id})
+
+      {:error, reason} when retries_left > 0 ->
+        alias Tft_tracker.Logging.StructuredLogger
+
+        StructuredLogger.log(:warning, "Failed to send embed, retrying", context, [
+          channel_id: channel_id,
+          error: reason,
+          retries_left: retries_left - 1
+        ])
+
+        # Wait before retrying (exponential backoff)
+        wait_time = (4 - retries_left) * 1000  # 1s, 2s, 3s
+        Process.sleep(wait_time)
+
+        send_embed_with_retry(channel_id, embed, context, retries_left - 1)
+
+      {:error, reason} ->
+        end_time = System.monotonic_time(:millisecond)
+        duration = end_time - start_time
+
+        alias Tft_tracker.Logging.StructuredLogger
+        alias Tft_tracker.Monitoring.MetricsCollector
+
+        StructuredLogger.log(:error, "Failed to send embed after all retries", context, [
+          channel_id: channel_id,
+          error: reason,
+          duration_ms: duration
+        ])
+        MetricsCollector.record_error(:discord_send_failure, __MODULE__, %{channel_id: channel_id})
     end
   end
   
@@ -63,23 +89,50 @@ defmodule Tft_tracker.AlertsDispatcher do
   
   defp send_embed_safe(channel_id, embed) do
     channel_id_int = parse_channel_id(channel_id)
-    
+
     if channel_id_int do
       try do
         Logger.debug("Sending embed to channel #{channel_id_int}")
-        Api.create_message(channel_id_int, embeds: [embed])
-        :ok
+
+        # Validate embed before sending
+        if embed && is_struct(embed, Nostrum.Struct.Embed) do
+          case Api.create_message(channel_id_int, embeds: [embed]) do
+            {:ok, _message} ->
+              :ok
+            {:error, %Nostrum.Error.ApiError{} = e} ->
+              case e do
+                %{status_code: 403} ->
+                  {:error, "Missing permissions for channel #{channel_id}"}
+                %{status_code: 404} ->
+                  {:error, "Channel #{channel_id} not found"}
+                %{status_code: 429} ->
+                  {:error, "Rate limited for channel #{channel_id}"}
+                %{status_code: 500} ->
+                  {:error, "Discord server error for channel #{channel_id}"}
+                %{status_code: 502} ->
+                  {:error, "Discord bad gateway for channel #{channel_id}"}
+                _ ->
+                  {:error, "API error: #{inspect(e)}"}
+              end
+            {:error, reason} ->
+              {:error, "Discord API error: #{inspect(reason)}"}
+          end
+        else
+          {:error, "Invalid embed structure"}
+        end
       rescue
-        e in Nostrum.Error.ApiError -> 
+        e in Nostrum.Error.ApiError ->
           case e do
-            %{status_code: 403} -> 
+            %{status_code: 403} ->
               {:error, "Missing permissions for channel #{channel_id}"}
-            %{status_code: 404} -> 
+            %{status_code: 404} ->
               {:error, "Channel #{channel_id} not found"}
-            _ -> 
+            %{status_code: 429} ->
+              {:error, "Rate limited for channel #{channel_id}"}
+            _ ->
               {:error, "API error: #{inspect(e)}"}
           end
-        e -> 
+        e ->
           {:error, "Unexpected error: #{inspect(e)}"}
       end
     else

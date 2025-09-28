@@ -72,16 +72,7 @@ defmodule Tft_tracker.SummonerResultWorker do
 
           # Send a fallback message when we can't get results after many attempts
           # This ensures that users at least know the game ended, even without detailed results
-          guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]})
-          channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
-          game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
-
-          if length(channel_ids) > 0 && game_tag do
-            Logger.info("Sending fallback 'game ended' message for #{game_tag.game_name}##{game_tag.tag_line}")
-
-            fallback_embed = create_fallback_embed(game_tag.game_name, game_tag.tag_line, state[:game_id])
-            AlertsDispatcher.dispatch_embed(fallback_embed, channel_ids)
-          end
+          send_fallback_notification(state)
 
           {:stop, :normal, new_state}
         else
@@ -175,17 +166,28 @@ defp fetch_game_results(game_id, platform, puuid, _summoner_id, icon_id, pregame
       guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, puuid})
       channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
       game_tag = HttpClient.get_gametag_from_puuid(puuid)
-      
-      AlertsDispatcher.dispatch_embed(
-        ResultGame.create_embed(
+
+      if game_tag && length(channel_ids) > 0 do
+        Logger.info("Sending game result embed for #{game_tag.game_name}##{game_tag.tag_line}")
+
+        embed = ResultGame.create_embed(
           String.to_atom(platform),
           game_tag.game_name,
           icon_id,
           game_results_with_rank,
           game_tag.tag_line  # Add the tag_line parameter here
-        ),
-        channel_ids
-      )
+        )
+
+        case AlertsDispatcher.dispatch_embed(embed, channel_ids) do
+          :no_valid_channels ->
+            Logger.warning("No valid channels found for dispatching game result embed")
+          _ ->
+            Logger.debug("Game result embed dispatched successfully")
+        end
+      else
+        Logger.warning("Unable to send game result: missing game_tag (#{inspect(game_tag)}) or no channels (#{length(channel_ids)})")
+      end
+
       nil
   end
 end
@@ -242,6 +244,28 @@ end
         true ->
           current["leaguePoints"] - original["leaguePoints"]
       end
+    end
+  end
+
+  # Send fallback notification when game results cannot be fetched
+  defp send_fallback_notification(state) do
+    guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]})
+    channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
+    game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
+
+    if game_tag && length(channel_ids) > 0 do
+      Logger.info("Sending fallback 'game ended' message for #{game_tag.game_name}##{game_tag.tag_line}")
+
+      fallback_embed = create_fallback_embed(game_tag.game_name, game_tag.tag_line, state[:game_id])
+
+      case AlertsDispatcher.dispatch_embed(fallback_embed, channel_ids) do
+        :no_valid_channels ->
+          Logger.warning("No valid channels found for dispatching fallback embed")
+        _ ->
+          Logger.info("Fallback embed dispatched successfully")
+      end
+    else
+      Logger.warning("Unable to send fallback notification: missing game_tag (#{inspect(game_tag)}) or no channels (#{length(channel_ids)})")
     end
   end
 

@@ -10,31 +10,53 @@ defmodule Tft_tracker.Commands.SetChannel do
 
   @impl true
   def command(interaction) do
-    GenServer.call(Tft_tracker.RedisWorker, {:set_guild_channel, interaction.guild_id, interaction.channel_id})
+    # Set the channel in Redis
+    case GenServer.call(Tft_tracker.RedisWorker, {:set_guild_channel, interaction.guild_id, interaction.channel_id}) do
+      "OK" ->
+        # Verify the channel was saved correctly
+        saved_channel = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_channel, interaction.guild_id})
 
-    # Create a beautiful embed with channel mention and visual indicators
-    embed = %Nostrum.Struct.Embed{}
-      |> put_title("🎯 TFT Alert Channel Configured")
-      |> put_description("""
-        **Channel successfully set up!**
+        if saved_channel == "#{interaction.channel_id}" do
+          Logger.info("Successfully set and verified notification channel #{interaction.channel_id} for guild #{interaction.guild_id}")
+        else
+          Logger.warning("Channel was set but verification failed. Expected: #{interaction.channel_id}, Got: #{saved_channel}")
+        end
 
-        📍 **Alert Channel:** <##{interaction.channel_id}>
-        🔔 **Notifications:** All TFT game alerts will be posted here
-        🎮 **Ready to track:** Use `/track` to start monitoring players
+        # Create a beautiful embed with channel mention and visual indicators
+        embed = %Nostrum.Struct.Embed{}
+          |> put_title("🎯 TFT Alert Channel Configured")
+          |> put_description("""
+            **Channel successfully set up!**
 
-        **What happens next:**
-        • Live game notifications will appear in this channel
-        • Match results and rank changes will be posted here
-        • Only tracked players will trigger alerts
-      """)
-      |> put_footer("TFT Tracker • Channel Configuration", DiscordHelpers.get_bot_avatar_url())
-      |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-      |> put_color(DiscordHelpers.success_color())
-      |> put_field("Server ID", "#{interaction.guild_id}", true)
-      |> put_field("Channel ID", "#{interaction.channel_id}", true)
-      |> put_field("Configured by", "<@#{interaction.user.id}>", true)
+            📍 **Alert Channel:** <##{interaction.channel_id}>
+            🔔 **Notifications:** All TFT game alerts will be posted here
+            🎮 **Ready to track:** Use `/track` to start monitoring players
+            💾 **Persistent:** This setting is saved and will persist after bot restarts
 
-    [embeds: [embed]]
+            **What happens next:**
+            • Live game notifications will appear in this channel
+            • Match results and rank changes will be posted here
+            • Only tracked players will trigger alerts
+          """)
+          |> put_footer("TFT Tracker • Channel Configuration", DiscordHelpers.get_bot_avatar_url())
+          |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
+          |> put_color(DiscordHelpers.success_color())
+          |> put_field("Server ID", "#{interaction.guild_id}", true)
+          |> put_field("Channel ID", "#{interaction.channel_id}", true)
+          |> put_field("Configured by", "<@#{interaction.user.id}>", true)
+
+        [embeds: [embed]]
+
+      error ->
+        Logger.error("Failed to set notification channel for guild #{interaction.guild_id}: #{inspect(error)}")
+
+        error_embed = %Nostrum.Struct.Embed{}
+          |> put_title("❌ Configuration Failed")
+          |> put_description("Failed to save the notification channel. Please try again later.")
+          |> put_color(DiscordHelpers.error_color())
+
+        [embeds: [error_embed]]
+    end
   end
   
 
