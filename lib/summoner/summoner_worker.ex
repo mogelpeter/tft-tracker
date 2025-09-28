@@ -200,7 +200,15 @@ defmodule Tft_tracker.SummonerWorker do
                 platform_atom
               )
 
-              Tft_tracker.AlertsDispatcher.dispatch_embed(embed, channel_ids)
+              # Send embed and store message IDs for later editing
+              case Tft_tracker.AlertsDispatcher.dispatch_embed_with_message_ids(embed, channel_ids) do
+                {:ok, message_ids} ->
+                  # Store message IDs for later editing when game ends
+                  GenServer.call(Tft_tracker.RedisWorker, {:store_game_message_ids, new_game_data.puuid, new_game_data.game_id, message_ids})
+                  Logger.debug("Stored #{length(message_ids)} message IDs for game #{new_game_data.game_id}")
+                {:error, reason} ->
+                  Logger.warning("Failed to dispatch in-game embed: #{reason}")
+              end
 
             _ ->
               StructuredLogger.log(:warning, "Failed to get valid game tag for summoner", context)

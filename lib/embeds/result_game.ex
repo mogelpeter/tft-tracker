@@ -56,47 +56,39 @@ defmodule Tft_tracker.Embeds.ResultGame do
     |> put_thumbnail("#{EmbedConstants.profile_icon_url()}#{icon_id}.png")
     |> put_description(get_result_description(game_name, game_result_data.placement, game_result_data.queue_id))
     
-    # First row of fields: Queue, Gold, Rounds
+    # Vertical layout - each field takes full width (inline: false)
     embed = embed
-    |> put_field("Queue", Queues.get_queue_string(game_result_data.queue_id), true)
-    |> put_field("Gold remaining", "#{game_result_data.gold_left}", true)
-    |> put_field("Rounds survived", "#{game_result_data.last_round}", true)
-    
-    # Second row: Damage, Partner (if Double Up), Rank
-    embed = embed
-    |> put_field("Damage dealt", "#{game_result_data.damage_dealt}", true)
-    
+    |> put_field("🎮 Queue", Queues.get_queue_string(game_result_data.queue_id), false)
+    |> put_field("💰 Gold Remaining", "#{game_result_data.gold_left}", false)
+    |> put_field("⚔️ Rounds Survived", "#{game_result_data.last_round}", false)
+    |> put_field("💥 Damage Dealt", "#{game_result_data.damage_dealt}", false)
+
     # Show Double Up partner if available
     embed = if game_result_data.queue_id == 1160 do
       partner_name = if game_result_data.partner_name, do: game_result_data.partner_name, else: "Not available"
-      put_field(embed, "Partner", partner_name, true)
+      put_field(embed, "👥 Partner", partner_name, false)
     else
       embed
     end
-    
+
     # Show rank information with emoji if available
     embed = if game_result_data.rank_tier do
       rank_emoji = EmbedConstants.rank_emoji(game_result_data.rank_tier)
       rank_text = "#{rank_emoji} #{game_result_data.rank_tier} #{game_result_data.rank_division} (#{game_result_data.lp} LP)"
-      put_field(embed, "Rank", rank_text, true)
-    else
-      embed
-    end
-    
-    # Third row: LP Change, Stats
-    embed = if game_result_data.rank_tier do
+
       # CORRECTED LP change logic - ALWAYS show + or - sign
       lp_change_text = cond do
         game_result_data.lp_change > 0 -> "+#{game_result_data.lp_change} LP"
         game_result_data.lp_change < 0 -> "#{game_result_data.lp_change} LP"  # Minus is already part of the number
         true -> "±0 LP"  # Plus-minus symbol for 0
       end
-      
+
       stats_text = "W/L: #{game_result_data.wins}/#{game_result_data.losses}"
-      
+
       embed
-      |> put_field("LP Change", lp_change_text, true)
-      |> put_field("Stats", stats_text, true)
+      |> put_field("🏆 Current Rank", rank_text, false)
+      |> put_field("📊 LP Change", lp_change_text, false)
+      |> put_field("📈 Stats", stats_text, false)
     else
       embed
     end

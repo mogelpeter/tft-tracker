@@ -63,7 +63,7 @@ defmodule Tft_tracker.Embeds.InGame do
     end
     
     %Nostrum.Struct.Embed{}
-    |> put_title("**#{full_name} is currently playing TFT (#{queue_name})**")
+    |> put_title("🔴 **#{full_name} is currently playing TFT (#{queue_name})**")
     |> put_url(lolchess_url)  # Add Lolchess.gg link
     |> put_thumbnail("#{EmbedConstants.profile_icon_url()}#{icon_id}.png")
     |> put_description(description)

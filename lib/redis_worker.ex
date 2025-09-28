@@ -119,6 +119,21 @@ defmodule Tft_tracker.RedisWorker do
     result = get_summoner_id(state.redix_pid, puuid)
     {:reply, result, state}
   end
+
+  def handle_call({:store_game_message_ids, puuid, game_id, message_ids}, _from, state) do
+    result = store_game_message_ids(state.redix_pid, puuid, game_id, message_ids)
+    {:reply, result, state}
+  end
+
+  def handle_call({:get_game_message_ids, puuid, game_id}, _from, state) do
+    result = get_game_message_ids(state.redix_pid, puuid, game_id)
+    {:reply, result, state}
+  end
+
+  def handle_call({:delete_game_message_ids, puuid, game_id}, _from, state) do
+    result = delete_game_message_ids(state.redix_pid, puuid, game_id)
+    {:reply, result, state}
+  end
   
   @impl true
   def handle_call({:set_summoner_rank, puuid, rank_data}, _from, state) do
@@ -465,8 +480,58 @@ defmodule Tft_tracker.RedisWorker do
           end
       end
     rescue
-      e -> 
+      e ->
         Logger.error("Exception fetching summoner pre-game rank: #{inspect(e)}")
+        nil
+    end
+  end
+
+  # Store message IDs for a game's in-game embed for later editing
+  @spec store_game_message_ids(pid(), String.t(), String.t(), list()) :: Redix.Protocol.redis_value()
+  defp store_game_message_ids(redix_pid, puuid, game_id, message_ids) do
+    Logger.debug("Storing message IDs for game #{game_id} of summoner #{puuid}")
+    try do
+      # Store as JSON for easy retrieval
+      json_data = Jason.encode!(message_ids)
+      Redix.command!(redix_pid, ["SET", "game:#{puuid}:#{game_id}:messages", json_data], timeout: @redis_timeout)
+      # Set expiration to 24 hours in case the game never finishes
+      Redix.command!(redix_pid, ["EXPIRE", "game:#{puuid}:#{game_id}:messages", 86400], timeout: @redis_timeout)
+    rescue
+      e ->
+        Logger.error("Exception storing game message IDs: #{inspect(e)}")
+        nil
+    end
+  end
+
+  # Get message IDs for a game's in-game embed
+  @spec get_game_message_ids(pid(), String.t(), String.t()) :: list() | nil
+  defp get_game_message_ids(redix_pid, puuid, game_id) do
+    Logger.debug("Fetching message IDs for game #{game_id} of summoner #{puuid}")
+    try do
+      case Redix.command!(redix_pid, ["GET", "game:#{puuid}:#{game_id}:messages"], timeout: @redis_timeout) do
+        nil -> []
+        json_data ->
+          case Jason.decode(json_data) do
+            {:ok, message_ids} -> message_ids
+            {:error, _} -> []
+          end
+      end
+    rescue
+      e ->
+        Logger.error("Exception fetching game message IDs: #{inspect(e)}")
+        []
+    end
+  end
+
+  # Delete message IDs after game ends
+  @spec delete_game_message_ids(pid(), String.t(), String.t()) :: Redix.Protocol.redis_value()
+  defp delete_game_message_ids(redix_pid, puuid, game_id) do
+    Logger.debug("Deleting message IDs for game #{game_id} of summoner #{puuid}")
+    try do
+      Redix.command!(redix_pid, ["DEL", "game:#{puuid}:#{game_id}:messages"], timeout: @redis_timeout)
+    rescue
+      e ->
+        Logger.error("Exception deleting game message IDs: #{inspect(e)}")
         nil
     end
   end
