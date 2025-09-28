@@ -99,7 +99,7 @@ defmodule Tft_tracker.Commands.Track do
   # Create embed for processing
   defp create_processing_embed(game_name, tag_line) do
     %Nostrum.Struct.Embed{}
-    |> put_title("Processing request...")
+    |> put_title("<a:loading:1421800357494784083> Processing request...")
     |> put_description("Verifying and registering summoner \"**#{game_name}##{tag_line}**\".")
     |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
