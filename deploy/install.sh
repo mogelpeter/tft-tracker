@@ -41,16 +41,32 @@ check_root() {
     fi
 }
 
+# Detect which Docker Compose command to use
+get_docker_compose_cmd() {
+    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
+        echo "docker compose"
+    elif command -v docker-compose &> /dev/null; then
+        echo "docker-compose"
+    else
+        return 1
+    fi
+}
+
 check_dependencies() {
     print_info "Checking dependencies..."
 
     local missing_deps=()
 
-    for cmd in git docker docker-compose curl systemctl; do
+    for cmd in git docker curl systemctl; do
         if ! command -v "$cmd" &> /dev/null; then
             missing_deps+=("$cmd")
         fi
     done
+
+    # Check for Docker Compose
+    if ! get_docker_compose_cmd &> /dev/null; then
+        missing_deps+=("docker-compose or docker compose")
+    fi
 
     if [[ ${#missing_deps[@]} -gt 0 ]]; then
         print_error "Missing required dependencies: ${missing_deps[*]}"
@@ -64,6 +80,8 @@ check_dependencies() {
         elif command -v pacman &> /dev/null; then
             echo "sudo pacman -S git docker docker-compose curl systemd"
         fi
+
+        print_info "Note: Modern Docker installations include 'docker compose' as a built-in command"
 
         exit 1
     fi
@@ -163,6 +181,17 @@ create_management_script() {
 SERVICE_NAME="tft-tracker-deploy"
 REPO_DIR="/opt/tft-tracker"
 
+# Detect which Docker Compose command to use
+get_docker_compose_cmd() {
+    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
+        echo "docker compose"
+    elif command -v docker-compose &> /dev/null; then
+        echo "docker-compose"
+    else
+        return 1
+    fi
+}
+
 case "${1:-}" in
     "start")
         echo "Starting TFT Tracker deployment service..."
@@ -194,7 +223,8 @@ case "${1:-}" in
         ;;
     "health")
         echo "Checking application health..."
-        docker-compose -f "$REPO_DIR/docker-compose.yml" ps
+        compose_cmd=$(get_docker_compose_cmd)
+        $compose_cmd -f "$REPO_DIR/docker-compose.yml" ps
         ;;
     *)
         echo "TFT Tracker Deployment Manager"

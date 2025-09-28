@@ -11,7 +11,7 @@ set -euo pipefail  # Exit on any error, undefined variable, or pipe failure
 
 # Repository configuration
 REPO_DIR="/opt/tft-tracker"
-REPO_URL="https://github.com/yourusername/tft-tracker.git"  # Update with your actual repo URL
+REPO_URL="https://github.com/mogelpeter/tft-tracker.git"  # Update with your actual repo URL
 BRANCH="main"
 
 # Docker configuration
@@ -87,15 +87,31 @@ check_permissions() {
     fi
 }
 
+# Detect which Docker Compose command to use
+get_docker_compose_cmd() {
+    if command -v docker &> /dev/null && docker compose version &> /dev/null; then
+        echo "docker compose"
+    elif command -v docker-compose &> /dev/null; then
+        echo "docker-compose"
+    else
+        return 1
+    fi
+}
+
 # Check if required commands are available
 check_dependencies() {
     local missing_deps=()
 
-    for cmd in git docker docker-compose curl; do
+    for cmd in git docker curl; do
         if ! command -v "$cmd" &> /dev/null; then
             missing_deps+=("$cmd")
         fi
     done
+
+    # Check for Docker Compose
+    if ! get_docker_compose_cmd &> /dev/null; then
+        missing_deps+=("docker-compose or docker compose")
+    fi
 
     if [[ ${#missing_deps[@]} -gt 0 ]]; then
         log_error "Missing required dependencies: ${missing_deps[*]}"
@@ -161,11 +177,12 @@ stop_containers() {
 
     log_info "Stopping Docker containers..."
 
-    if docker-compose -f "$COMPOSE_FILE" ps | grep -q "Up"; then
-        docker-compose -f "$COMPOSE_FILE" down --timeout 30 || {
+    local compose_cmd=$(get_docker_compose_cmd)
+    if $compose_cmd -f "$COMPOSE_FILE" ps | grep -q "Up"; then
+        $compose_cmd -f "$COMPOSE_FILE" down --timeout 30 || {
             log_error "Failed to stop containers gracefully, forcing stop..."
-            docker-compose -f "$COMPOSE_FILE" kill
-            docker-compose -f "$COMPOSE_FILE" down
+            $compose_cmd -f "$COMPOSE_FILE" kill
+            $compose_cmd -f "$COMPOSE_FILE" down
         }
         log_success "Containers stopped successfully"
     else
@@ -201,7 +218,8 @@ start_containers() {
     log_info "Building and starting Docker containers..."
 
     # Build and start containers
-    docker-compose -f "$COMPOSE_FILE" up -d --build || {
+    local compose_cmd=$(get_docker_compose_cmd)
+    $compose_cmd -f "$COMPOSE_FILE" up -d --build || {
         log_error "Failed to start containers"
         return 1
     }

@@ -66,31 +66,47 @@ A Discord bot for tracking Teamfight Tactics (TFT) players, providing live game 
 
 ## Docker Usage
 
+> **Note**: This project supports both `docker compose` (modern Docker CLI plugin) and `docker-compose` (standalone tool). Use whichever is available on your system. Modern Docker installations include `docker compose` built-in.
+
 ### Production Mode (Recommended)
 ```bash
-# Start containers
+# Start containers (use either command based on your Docker installation)
 docker compose up -d
+# OR
+docker-compose up -d
 
 # View logs
 docker compose logs -f tft_tracker
+# OR
+docker-compose logs -f tft_tracker
 
 # Stop containers
 docker compose down
+# OR
+docker-compose down
 
 # Rebuild after code changes
 docker compose up -d --build
+# OR
+docker-compose up -d --build
 ```
 
 ### Development Mode
 ```bash
 # Start development environment (with hot-reloading)
 docker compose -f docker-compose.dev.yml up -d
+# OR
+docker-compose -f docker-compose.dev.yml up -d
 
 # View logs
 docker compose -f docker-compose.dev.yml logs -f tft_tracker
+# OR
+docker-compose -f docker-compose.dev.yml logs -f tft_tracker
 
 # Stop development environment
 docker compose -f docker-compose.dev.yml down
+# OR
+docker-compose -f docker-compose.dev.yml down
 ```
 
 ## Bot Commands
@@ -134,23 +150,28 @@ The bot implements proper rate limiting for Riot API calls to prevent 429 errors
 ```bash
 # Use service names, not container names
 docker compose run --rm tft_tracker mix deps.get  # ✅ Correct
+# OR
+docker-compose run --rm tft_tracker mix deps.get  # ✅ Correct
 docker compose run --rm tft_tracker_bot mix deps.get  # ❌ Wrong
 ```
 
 **Missing dependencies**
 ```bash
 docker compose run --rm tft_tracker mix deps.get
+# OR
+docker-compose run --rm tft_tracker mix deps.get
 ```
 
 **Bot crashes on startup**
 1. Check environment variables in `.env`
 2. Verify Redis connection (REDIS_HOST should be `redis`)
-3. Check logs: `docker compose logs tft_tracker`
+3. Check logs: `docker compose logs tft_tracker` OR `docker-compose logs tft_tracker`
 
 **Container won't build**
 ```bash
-docker compose build --no-cache
-docker compose up -d
+docker compose build --no-cache && docker compose up -d
+# OR
+docker-compose build --no-cache && docker-compose up -d
 ```
 
 **API Issues**
@@ -162,6 +183,8 @@ docker compose up -d
 ```bash
 # Check for API errors in logs
 docker compose logs tft_tracker | grep "403"
+# OR
+docker-compose logs tft_tracker | grep "403"
 # No output means API key is working correctly
 ```
 
@@ -169,13 +192,13 @@ docker compose logs tft_tracker | grep "403"
 
 | Task | Command |
 |------|---------|
-| Start services | `docker compose up -d` |
-| Stop services | `docker compose down` |
-| View logs | `docker compose logs -f tft_tracker` |
-| Install dependencies | `docker compose run --rm tft_tracker mix deps.get` |
-| Interactive shell | `docker compose run --rm tft_tracker iex -S mix` |
-| Rebuild container | `docker compose build --no-cache` |
-| Access container shell | `docker compose exec tft_tracker sh` |
+| Start services | `docker compose up -d` OR `docker-compose up -d` |
+| Stop services | `docker compose down` OR `docker-compose down` |
+| View logs | `docker compose logs -f tft_tracker` OR `docker-compose logs -f tft_tracker` |
+| Install dependencies | `docker compose run --rm tft_tracker mix deps.get` OR `docker-compose run --rm tft_tracker mix deps.get` |
+| Interactive shell | `docker compose run --rm tft_tracker iex -S mix` OR `docker-compose run --rm tft_tracker iex -S mix` |
+| Rebuild container | `docker compose build --no-cache` OR `docker-compose build --no-cache` |
+| Access container shell | `docker compose exec tft_tracker sh` OR `docker-compose exec tft_tracker sh` |
 
 ## File Structure
 
@@ -245,12 +268,17 @@ sudo sh get-docker.sh
 # Add current user to docker group
 sudo usermod -aG docker $USER
 
-# Install Docker Compose
+# Install Docker Compose (if not already included with Docker)
+# Note: Modern Docker installations include 'docker compose' built-in
+# For legacy installations, install standalone docker-compose:
 sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
 sudo chmod +x /usr/local/bin/docker-compose
 
 # Verify installations
 docker --version
+# Check for built-in Docker Compose (recommended)
+docker compose version
+# OR check for standalone docker-compose
 docker-compose --version
 
 # Log out and back in to apply group changes
@@ -262,7 +290,7 @@ sudo su - tfttracker
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-username/tft-tracker.git
+git clone https://github.com/mogelpeter/tft-tracker.git
 cd tft-tracker
 
 # Create environment file

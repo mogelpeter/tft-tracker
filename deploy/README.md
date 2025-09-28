@@ -20,14 +20,14 @@ This directory contains scripts for automatically deploying the TFT Tracker bot 
 Edit the `REPO_URL` in `install.sh`:
 
 ```bash
-REPO_URL="https://github.com/YOUR_USERNAME/tft-tracker.git"
+REPO_URL="https://github.com/mogelpeter/tft-tracker.git"
 ```
 
 ### 2. Run Installation
 
 ```bash
 # Clone your repository
-git clone https://github.com/YOUR_USERNAME/tft-tracker.git
+git clone https://github.com/mogelpeter/tft-tracker.git
 cd tft-tracker/deploy
 
 # Make scripts executable
@@ -245,8 +245,8 @@ sudo tft-deploy stop
 # Manual deployment
 cd /opt/tft-tracker
 git pull origin main
-docker-compose down
-docker-compose up -d --build
+docker compose down  # OR docker-compose down
+docker compose up -d --build  # OR docker-compose up -d --build
 
 # Check status
 docker ps
