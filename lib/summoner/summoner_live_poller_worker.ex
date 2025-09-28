@@ -60,7 +60,7 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
         Logger.debug("Summoner #{state.summoner_puuid} is not in game, sending signal to worker")
         # Prüfen, ob der Worker-Prozess noch lebt
         if Process.alive?(state.worker_pid) do
-          send(state.worker_pid, {:live_response, %LiveGameData{}})
+          send(state.worker_pid, {:live_response, %LiveGameData{puuid: state.summoner_puuid}})
         else
           Logger.warning("Worker process #{inspect(state.worker_pid)} is no longer alive, cannot send message", [])
         end
@@ -125,6 +125,7 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
     %LiveGameData{
       timestamp: :os.system_time(:millisecond),
       game_id: "#{body["platformId"]}_#{body["gameId"]}",
+      puuid: puuid,
       in_game: true,
       icon_id: get_profile_icon_id(body, puuid),
       queue_id: body["gameQueueConfigId"]

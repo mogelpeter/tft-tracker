@@ -32,7 +32,7 @@ defmodule Tft_tracker.SummonerWorker do
     state = %{
       supervisor_pid: init_args[:supervisor_pid],
       summoner_puuid: puuid,
-      live_game_data: %LiveGameData{},
+      live_game_data: %LiveGameData{puuid: puuid},
       poller_pid: nil,
       gametag_pid: nil
     }
@@ -221,13 +221,13 @@ defmodule Tft_tracker.SummonerWorker do
           end
         rescue
           e ->
-            error_details = %{
+            error_details = [
               error_type: e.__struct__,
               error_message: Exception.message(e),
               game_id: new_game_data.game_id,
               queue_id: new_game_data.queue_id,
               summoner_puuid: state[:summoner_puuid]
-            }
+            ]
             StructuredLogger.log_error("Error processing in-game notification", e, context, error_details)
         catch
           :exit, {:timeout, {GenServer, :call, [Tft_tracker.RedisWorker, operation | _]}} ->
@@ -317,19 +317,25 @@ defmodule Tft_tracker.SummonerWorker do
 
   # Helper function to determine if we should send an in-game notification
   defp should_send_in_game_notification?(old_game_data, new_game_data) do
-    # Send notification if we're entering a new game
+    # Send notification ONLY if we're entering a NEW game (not the same game)
     cond do
-      # Case 1: Wasn't in game, now in game with a game_id
+      # Case 1: Wasn't in game, now in game with a game_id (brand new game)
       !old_game_data.in_game && new_game_data.in_game && new_game_data.game_id != nil ->
         Logger.debug("Detected new game start: #{new_game_data.game_id}")
         true
 
-      # Case 2: Game ID changed to a new game (direct transition)
-      old_game_data.game_id != new_game_data.game_id && new_game_data.in_game && new_game_data.game_id != nil ->
-        Logger.debug("Detected new game after previous game: #{new_game_data.game_id}")
+      # Case 2: Game ID changed to a different game (direct transition between different games)
+      old_game_data.game_id != nil && new_game_data.game_id != nil &&
+      old_game_data.game_id != new_game_data.game_id && new_game_data.in_game ->
+        Logger.debug("Detected new game after previous game: #{old_game_data.game_id} -> #{new_game_data.game_id}")
         true
 
-      # No notification needed
+      # Case 3: We have the same game_id as before - DO NOT send notification (prevent spam)
+      old_game_data.game_id == new_game_data.game_id && new_game_data.game_id != nil ->
+        Logger.debug("Same game #{new_game_data.game_id} still ongoing, skipping notification")
+        false
+
+      # No notification needed for other cases
       true ->
         false
     end

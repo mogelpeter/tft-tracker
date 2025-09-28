@@ -6,6 +6,7 @@ defmodule Tft_tracker.Structs.LiveGameData do
   defstruct [
     :timestamp,
     :game_id,
+    :puuid,
     in_game: false,
     icon_id: 0,
     queue_id: Queues.default()
@@ -14,6 +15,8 @@ defmodule Tft_tracker.Structs.LiveGameData do
   @type timestamp :: integer() | nil
 
   @type game_id :: String.t() | nil
+
+  @type puuid :: String.t() | nil
 
   @type in_game :: boolean()
 
@@ -24,6 +27,7 @@ defmodule Tft_tracker.Structs.LiveGameData do
   @type t :: %__MODULE__{
     timestamp: timestamp(),
     game_id: game_id(),
+    puuid: puuid(),
     in_game: in_game(),
     queue_id: queue_id(),
     icon_id: icon_id()
