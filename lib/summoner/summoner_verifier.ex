@@ -16,9 +16,13 @@ defmodule Tft_tracker.SummonerVerifier do
         case HttpClient.get_summoner_from_puuid(puuid, platform) do
           {:ok, body} ->
             Logger.debug("Summoner found for PUUID: #{puuid} on #{platform}")
-            summoner_id = body["id"]
+            # TFT endpoint doesn't provide id field, use puuid as fallback
+            summoner_id = body["id"] || puuid
             {:ok, puuid, summoner_id}
           :not_exist ->
+            :no_summoner_found
+          {:error, reason} ->
+            Logger.error("Failed to get summoner from puuid: #{reason}")
             :no_summoner_found
         end
       :not_exist ->
