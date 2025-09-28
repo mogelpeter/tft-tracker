@@ -231,290 +231,88 @@ tft-tracker/
 
 This project is licensed under the MIT License.
 
-## Linux Server Deployment Tutorial
+## Manual Linux Server Deployment
 
-### Step-by-Step Guide for Ubuntu/Debian Servers
+### Simple Deployment Steps
 
-This tutorial will walk you through deploying the TFT Tracker bot on a Linux server.
+1. **Install Docker and Docker Compose**:
+   ```bash
+   # Install Docker
+   curl -fsSL https://get.docker.com -o get-docker.sh
+   sudo sh get-docker.sh
+   sudo usermod -aG docker $USER
 
-#### Prerequisites
+   # Verify installation
+   docker --version
+   docker compose version
+   ```
 
-- Ubuntu 20.04+ or Debian 10+ server with sudo access
-- Minimum 1GB RAM, 10GB disk space
-- Internet connection
+2. **Clone and Setup**:
+   ```bash
+   git clone git@github.com:mogelpeter/tft-tracker.git
+   cd tft-tracker
+   cp .env.example .env
+   ```
 
-#### 1. Initial Server Setup
+3. **Configure Environment**:
+   Edit `.env` with your API keys:
+   ```env
+   RIOT_API_KEY=RGAPI-your-riot-api-key-here
+   DISCORD_BOT_TOKEN=your-discord-bot-token-here
+   REDIS_HOST=redis
+   REDIS_PORT=6379
+   ```
 
-```bash
-# Update system packages
-sudo apt update && sudo apt upgrade -y
+4. **Run the Bot**:
+   ```bash
+   docker compose up -d
+   docker compose logs -f tft_tracker
+   ```
 
-# Install required packages
-sudo apt install -y git curl wget unzip
-
-# Create a dedicated user for the bot (optional but recommended)
-sudo useradd -m -s /bin/bash tfttracker
-sudo usermod -aG sudo tfttracker
-sudo su - tfttracker
-```
-
-#### 2. Install Docker and Docker Compose
-
-```bash
-# Install Docker
-curl -fsSL https://get.docker.com -o get-docker.sh
-sudo sh get-docker.sh
-
-# Add current user to docker group
-sudo usermod -aG docker $USER
-
-# Install Docker Compose (if not already included with Docker)
-# Note: Modern Docker installations include 'docker compose' built-in
-# For legacy installations, install standalone docker-compose:
-sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
-sudo chmod +x /usr/local/bin/docker-compose
-
-# Verify installations
-docker --version
-# Check for built-in Docker Compose (recommended)
-docker compose version
-# OR check for standalone docker-compose
-docker-compose --version
-
-# Log out and back in to apply group changes
-exit
-sudo su - tfttracker
-```
-
-#### 3. Setup SSH Key Authentication
+### Management Commands
 
 ```bash
-# Generate SSH key (if you don't have one)
-ssh-keygen -t ed25519 -C "your_email@example.com"
-
-# Add to SSH agent
-eval "$(ssh-agent -s)"
-ssh-add ~/.ssh/id_ed25519
-
-# Copy public key content
-cat ~/.ssh/id_ed25519.pub
-# Copy the output and add it to GitHub: https://github.com/settings/keys
-
-# Test SSH connection
-ssh -T git@github.com
-# You should see: "Hi username! You've successfully authenticated"
-```
-
-#### 4. Clone and Setup the Project
-
-```bash
-# Clone the repository using SSH
-git clone git@github.com:mogelpeter/tft-tracker.git
-cd tft-tracker
-
-# Create environment file
-cp .env.example .env
-```
-
-#### 5. Configure Environment Variables
-
-Edit the `.env` file with your credentials:
-
-```bash
-nano .env
-```
-
-Add your API keys:
-```env
-RIOT_API_KEY=RGAPI-your-riot-api-key-here
-DISCORD_BOT_TOKEN=your-discord-bot-token-here
-REDIS_HOST=redis
-REDIS_PORT=6379
-```
-
-**Get your API keys:**
-- **Discord Bot Token**: https://discord.com/developers/applications
-- **Riot API Key**: https://developer.riotgames.com/
-
-#### 6. Deploy the Bot
-
-```bash
-# Build and start containers
-docker-compose up -d
-
-# Check container status
-docker-compose ps
+# Check status
+docker compose ps
 
 # View logs
-docker-compose logs -f tft_tracker
-```
+docker compose logs -f tft_tracker
 
-#### 7. Configure Firewall (if using UFW)
-
-```bash
-# Allow SSH (if not already done)
-sudo ufw allow ssh
-
-# Allow Redis port (only from localhost)
-sudo ufw allow from 127.0.0.1 to any port 6379
-
-# Enable firewall
-sudo ufw enable
-```
-
-#### 8. Configure SSH Keys for Root User
-
-The auto-deployment service runs as root and needs SSH key access:
-
-```bash
-# Copy your SSH key to root user
-sudo cp ~/.ssh/id_ed25519* /root/.ssh/
-sudo chown root:root /root/.ssh/id_ed25519*
-sudo chmod 600 /root/.ssh/id_ed25519
-sudo chmod 644 /root/.ssh/id_ed25519.pub
-
-# Test SSH connection as root
-sudo ssh -T git@github.com
-```
-
-#### 9. Setup Auto-restart on Boot
-
-Create a systemd service:
-
-```bash
-sudo nano /etc/systemd/system/tft-tracker.service
-```
-
-Add the following content (replace `/home/tfttracker/tft-tracker` with your actual path):
-
-```ini
-[Unit]
-Description=TFT Tracker Discord Bot
-Requires=docker.service
-After=docker.service
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-User=tfttracker
-WorkingDirectory=/home/tfttracker/tft-tracker
-ExecStart=/usr/local/bin/docker-compose up -d
-ExecStop=/usr/local/bin/docker-compose down
-TimeoutStartSec=0
-
-[Install]
-WantedBy=multi-user.target
-```
-
-Enable and start the service:
-
-```bash
-sudo systemctl enable tft-tracker.service
-sudo systemctl start tft-tracker.service
-```
-
-#### 10. Monitoring and Maintenance
-
-**Check bot status:**
-```bash
-cd /home/tfttracker/tft-tracker
-docker-compose ps
-docker-compose logs -f tft_tracker
-```
-
-**Update the bot:**
-```bash
-cd /home/tfttracker/tft-tracker
+# Update
 git pull origin main
-docker-compose down
-docker-compose up -d --build
+docker compose down
+docker compose up -d --build
+
+# Stop
+docker compose down
 ```
 
-**Backup Redis data:**
-```bash
-# Create backup
-docker-compose exec redis redis-cli BGSAVE
-docker cp tft_tracker_redis:/data/dump.rdb ./backup-$(date +%Y%m%d).rdb
+## Removing Auto-Deployment from Linux Server
 
-# Restore backup (stop container first)
-docker-compose down
-cp backup-YYYYMMDD.rdb redis-volume/dump.rdb
-docker-compose up -d
-```
-
-#### 11. Troubleshooting
-
-**Container won't start:**
-```bash
-# Check logs
-docker-compose logs tft_tracker
-
-# Rebuild from scratch
-docker-compose down
-docker-compose build --no-cache
-docker-compose up -d
-```
-
-**Bot not responding in Discord:**
-1. Check Discord bot token in `.env`
-2. Verify bot has necessary permissions in your Discord server
-3. Check if bot is online in Discord
-
-**API errors (403/401):**
-1. Check Riot API key in `.env`
-2. Ensure API key hasn't expired (personal keys expire every 24h)
-3. Consider getting a Production API key for permanent deployment
-
-**Memory issues:**
-```bash
-# Check resource usage
-docker stats
-
-# Increase swap if needed
-sudo fallocate -l 2G /swapfile
-sudo chmod 600 /swapfile
-sudo mkswap /swapfile
-sudo swapon /swapfile
-```
-
-#### 12. Security Best Practices
+If you previously installed the auto-deployment system and want to remove it, run these commands:
 
 ```bash
-# Secure SSH (optional)
-sudo nano /etc/ssh/sshd_config
-# Set: PasswordAuthentication no
-# Set: PermitRootLogin no
+# Stop and disable the auto-deployment service
+sudo systemctl stop tft-tracker-deploy
+sudo systemctl disable tft-tracker-deploy
 
-# Setup automatic security updates
-sudo apt install unattended-upgrades
-sudo dpkg-reconfigure unattended-upgrades
+# Remove service files
+sudo rm -f /etc/systemd/system/tft-tracker-deploy.service
+sudo rm -f /usr/local/bin/tft-deploy
 
-# Regular maintenance
-echo "0 2 * * * docker system prune -f" | crontab -
+# Remove deployment directory (optional - keeps your main bot)
+sudo rm -rf /opt/tft-tracker
+
+# Remove logs
+sudo rm -rf /var/log/tft-tracker
+
+# Reload systemd
+sudo systemctl daemon-reload
+
+echo "Auto-deployment system removed successfully!"
 ```
 
-#### 13. Domain Setup (Optional)
-
-If you want to monitor your bot via a web interface:
-
-```bash
-# Install nginx (optional, for reverse proxy)
-sudo apt install nginx
-
-# You can add a simple status page or monitoring dashboard
-```
-
-### Production Deployment Checklist
-
-- [ ] Server has adequate resources (1GB+ RAM)
-- [ ] Docker and Docker Compose installed
-- [ ] Environment variables configured
-- [ ] Firewall configured properly
-- [ ] Auto-restart service enabled
-- [ ] Backup strategy in place
-- [ ] Monitoring set up
-- [ ] Production Riot API key obtained
-- [ ] Discord bot permissions verified
+**Note**: This only removes the auto-deployment system. Your main TFT tracker bot in your user directory will remain untouched.
 
 ## Support
 
