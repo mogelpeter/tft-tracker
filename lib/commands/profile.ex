@@ -16,13 +16,20 @@ defmodule Tft_tracker.Commands.Profile do
     guild_id = interaction.guild_id
     user_id = "#{interaction.user.id}"
 
+    # Get selected summoner if provided
+    options = interaction.data.options
+    |> Enum.map(&{&1.name, &1.value})
+    |> Enum.into(%{})
+
+    selected_summoner = options["summoner"]
+
     # Send immediate response first
     initial_embed = create_loading_embed()
     response = [embeds: [initial_embed]]
 
     # Then process profile data in background
     Task.start(fn ->
-      process_profile_async(interaction, guild_id, user_id)
+      process_profile_async(interaction, guild_id, user_id, selected_summoner)
     end)
 
     # Respond immediately
@@ -30,7 +37,7 @@ defmodule Tft_tracker.Commands.Profile do
   end
 
   # Process profile retrieval asynchronously
-  defp process_profile_async(interaction, guild_id, user_id) do
+  defp process_profile_async(interaction, guild_id, user_id, selected_summoner \\ nil) do
     # Short delay for initial response
     Process.sleep(500)
 
@@ -42,8 +49,12 @@ defmodule Tft_tracker.Commands.Profile do
       embed = create_no_profile_embed()
       Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
     else
-      # Get the first (and should be only) tracked summoner
-      puuid = List.first(user_summoners)
+      # Get the selected summoner or first one if not specified
+      puuid = if selected_summoner && selected_summoner in user_summoners do
+        selected_summoner
+      else
+        List.first(user_summoners)
+      end
 
       try do
         # Get summoner data
@@ -194,7 +205,17 @@ defmodule Tft_tracker.Commands.Profile do
   end
 
   @impl true
-  def options(), do: []
+  def options() do
+    [
+      %{
+        type: :string,
+        name: "summoner",
+        description: "Select which linked summoner to view (optional)",
+        required: false,
+        autocomplete: true
+      }
+    ]
+  end
 
   @impl true
   def type(), do: :slash

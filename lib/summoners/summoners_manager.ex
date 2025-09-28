@@ -86,25 +86,36 @@ defmodule Tft_tracker.SummonersManager do
       user_id: user_id,
       interaction_token: interaction_token
     } = register_data
-    
+
+    # Check if this is an admin link operation
+    is_admin_link = Map.get(register_data, :is_admin_link, false)
+
     # Start the registration in a separate process to avoid blocking the GenServer
     Task.start(fn ->
       Logger.info("Beginning registration for #{game_name}##{tag_line} (#{puuid})")
       case register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id) do
         :ok ->
-          # On success, update the original embed
+          # On success, update the original embed based on operation type
           Logger.info("Successfully registered summoner #{game_name}##{tag_line}")
-          success_embed = Tft_tracker.Commands.Track.create_success_embed(game_name, tag_line)
+          success_embed = if is_admin_link do
+            Tft_tracker.Commands.Link.create_success_embed(game_name, tag_line, user_id)
+          else
+            Tft_tracker.Commands.Track.create_success_embed(game_name, tag_line)
+          end
           Api.edit_interaction_response(interaction_token, %{embeds: [success_embed]})
 
         {:error, reason} ->
-          # On error, show error embed
+          # On error, show error embed based on operation type
           Logger.error("Error registering summoner #{game_name}##{tag_line}: #{reason}")
-          error_embed = Tft_tracker.Commands.Track.create_error_embed(reason)
+          error_embed = if is_admin_link do
+            Tft_tracker.Commands.Link.create_error_embed("Registration failed: #{reason}")
+          else
+            Tft_tracker.Commands.Track.create_error_embed(reason)
+          end
           Api.edit_interaction_response(interaction_token, %{embeds: [error_embed]})
       end
     end)
-    
+
     {:noreply, state}
   end
 

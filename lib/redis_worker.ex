@@ -144,6 +144,31 @@ defmodule Tft_tracker.RedisWorker do
     result = delete_game_message_ids(state.redix_pid, puuid, game_id)
     {:reply, result, state}
   end
+
+  def handle_call({:add_bot_admin, user_id}, _from, state) do
+    result = add_bot_admin(state.redix_pid, user_id)
+    {:reply, result, state}
+  end
+
+  def handle_call({:remove_bot_admin, user_id}, _from, state) do
+    result = remove_bot_admin(state.redix_pid, user_id)
+    {:reply, result, state}
+  end
+
+  def handle_call({:is_bot_admin, user_id}, _from, state) do
+    result = is_bot_admin(state.redix_pid, user_id)
+    {:reply, result, state}
+  end
+
+  def handle_call({:get_bot_admins}, _from, state) do
+    result = get_bot_admins(state.redix_pid)
+    {:reply, result, state}
+  end
+
+  def handle_call({:get_user_summoner_details, user_id, guild_id}, _from, state) do
+    result = get_user_summoner_details(state.redix_pid, user_id, guild_id)
+    {:reply, result, state}
+  end
   
   @impl true
   def handle_call({:set_summoner_rank, puuid, rank_data}, _from, state) do
@@ -569,6 +594,96 @@ defmodule Tft_tracker.RedisWorker do
       e ->
         Logger.error("Exception fetching summoner tag: #{inspect(e)}")
         nil
+    end
+  end
+
+  # Add bot admin
+  @spec add_bot_admin(pid(), String.t()) :: :ok | {:error, String.t()}
+  defp add_bot_admin(redix_pid, user_id) do
+    Logger.debug("Adding bot admin: #{user_id}")
+    try do
+      Redix.command!(redix_pid, ["SADD", "bot:admins", user_id], timeout: @redis_timeout)
+      :ok
+    rescue
+      e ->
+        Logger.error("Exception adding bot admin: #{inspect(e)}")
+        {:error, "Failed to add admin"}
+    end
+  end
+
+  # Remove bot admin
+  @spec remove_bot_admin(pid(), String.t()) :: :ok | {:error, String.t()}
+  defp remove_bot_admin(redix_pid, user_id) do
+    Logger.debug("Removing bot admin: #{user_id}")
+    try do
+      Redix.command!(redix_pid, ["SREM", "bot:admins", user_id], timeout: @redis_timeout)
+      :ok
+    rescue
+      e ->
+        Logger.error("Exception removing bot admin: #{inspect(e)}")
+        {:error, "Failed to remove admin"}
+    end
+  end
+
+  # Check if user is bot admin
+  @spec is_bot_admin(pid(), String.t()) :: boolean()
+  defp is_bot_admin(redix_pid, user_id) do
+    Logger.debug("Checking if #{user_id} is bot admin")
+    try do
+      case Redix.command!(redix_pid, ["SISMEMBER", "bot:admins", user_id], timeout: @redis_timeout) do
+        1 -> true
+        0 -> false
+        _ -> false
+      end
+    rescue
+      e ->
+        Logger.error("Exception checking bot admin: #{inspect(e)}")
+        false
+    end
+  end
+
+  # Get all bot admins
+  @spec get_bot_admins(pid()) :: list()
+  defp get_bot_admins(redix_pid) do
+    Logger.debug("Fetching all bot admins")
+    try do
+      case Redix.command!(redix_pid, ["SMEMBERS", "bot:admins"], timeout: @redis_timeout) do
+        admin_list when is_list(admin_list) -> admin_list
+        _ -> []
+      end
+    rescue
+      e ->
+        Logger.error("Exception fetching bot admins: #{inspect(e)}")
+        []
+    end
+  end
+
+  # Get detailed summoner information for a user (for autocomplete)
+  @spec get_user_summoner_details(pid(), String.t(), String.t()) :: list()
+  defp get_user_summoner_details(redix_pid, user_id, guild_id) do
+    Logger.debug("Fetching summoner details for user #{user_id} in guild #{guild_id}")
+    try do
+      user_summoners = get_user_tracked_summoners(redix_pid, user_id, guild_id)
+
+      Enum.map(user_summoners, fn puuid ->
+        name = get_summoner_name(redix_pid, puuid) || "Unknown"
+        tag = get_summoner_tag(redix_pid, puuid) || "0000"
+        platform = get_summoner_platform(redix_pid, puuid) || "unknown"
+        icon_id = get_summoner_icon_id(redix_pid, puuid) || "0"
+
+        %{
+          puuid: puuid,
+          name: name,
+          tag: tag,
+          platform: platform,
+          icon_id: icon_id,
+          display_name: "#{name}##{tag} (#{String.upcase(platform)})"
+        }
+      end)
+    rescue
+      e ->
+        Logger.error("Exception fetching user summoner details: #{inspect(e)}")
+        []
     end
   end
 end
