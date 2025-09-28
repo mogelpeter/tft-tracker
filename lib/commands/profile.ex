@@ -16,16 +16,16 @@ defmodule Tft_tracker.Commands.Profile do
     guild_id = interaction.guild_id
     user_id = "#{interaction.user.id}"
 
-    # Send immediate response first
+    # Send immediate ephemeral response first
     initial_embed = create_loading_embed()
-    response = [embeds: [initial_embed]]
+    response = [embeds: [initial_embed], flags: 64] # 64 = EPHEMERAL flag
 
     # Then process profile data in background
     Task.start(fn ->
       process_profile_async(interaction, guild_id, user_id)
     end)
 
-    # Respond immediately
+    # Respond immediately with ephemeral flag
     response
   end
 
