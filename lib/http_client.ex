@@ -179,7 +179,7 @@ defmodule Tft_tracker.HttpClient do
 
     case make_api_request(req, url) do
       {:ok, %Response{status: status, body: body}} when status in 200..299 ->
-        if is_map(body) and body["puuid"] != nil and body["profileIconId"] != nil do
+        if is_map(body) and Map.has_key?(body, "puuid") and Map.has_key?(body, "profileIconId") do
           {:ok, body}
         else
           Logger.error("Invalid summoner response: #{inspect(body)}")
