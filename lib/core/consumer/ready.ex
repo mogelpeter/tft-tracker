@@ -74,32 +74,49 @@ defmodule Tft_tracker.Consumer.Ready do
       # It's a command with subcommands
       true ->
         Enum.each(cog, fn {subname, module} ->
-          try do
-            Nosedrum.Storage.Dispatcher.add_command([name, subname], module, guild_id)
-          catch
-            :exit, {:timeout, _} ->
-              Logger.error("Timeout adding subcommand #{name}/#{subname} for guild #{guild_id}")
-            :exit, reason ->
-              Logger.error("Exit when adding subcommand #{name}/#{subname}: #{inspect(reason)}")
-          rescue
-            e ->
-              Logger.error("Failed to add subcommand #{name}/#{subname}: #{inspect(e)}")
-          end
+          add_command_with_retry([name, subname], module, guild_id, "#{name}/#{subname}")
         end)
 
       # It's a plain command
       false ->
-        try do
-          Nosedrum.Storage.Dispatcher.add_command(name, cog, guild_id)
-        catch
-          :exit, {:timeout, _} ->
-            Logger.error("Timeout adding command #{name} for guild #{guild_id}")
-          :exit, reason ->
-            Logger.error("Exit when adding command #{name}: #{inspect(reason)}")
-        rescue
-          e ->
-            Logger.error("Failed to add command #{name}: #{inspect(e)}")
-        end
+        add_command_with_retry(name, cog, guild_id, name)
     end
+  end
+
+  defp add_command_with_retry(command_name, module, guild_id, display_name, retries \\ 3) do
+    try do
+      # Use Task.async with timeout to better control the operation
+      task = Task.async(fn ->
+        Nosedrum.Storage.Dispatcher.add_command(command_name, module, guild_id)
+      end)
+
+      case Task.yield(task, 10_000) do # 10 second timeout
+        {:ok, result} ->
+          Logger.debug("Successfully added command #{display_name} for guild #{guild_id}")
+          result
+        nil ->
+          # Task didn't complete within timeout
+          Task.shutdown(task, :brutal_kill)
+          raise "Command registration timeout"
+      end
+    catch
+      :exit, {:timeout, _} ->
+        handle_command_retry(command_name, module, guild_id, display_name, retries, "timeout")
+      :exit, reason ->
+        handle_command_retry(command_name, module, guild_id, display_name, retries, "exit: #{inspect(reason)}")
+    rescue
+      e ->
+        handle_command_retry(command_name, module, guild_id, display_name, retries, "error: #{inspect(e)}")
+    end
+  end
+
+  defp handle_command_retry(command_name, module, guild_id, display_name, retries, reason) when retries > 0 do
+    Logger.warning("Failed to add command #{display_name} for guild #{guild_id} (#{reason}), retrying... (#{retries} attempts left)")
+    Process.sleep(1000) # Wait 1 second before retry
+    add_command_with_retry(command_name, module, guild_id, display_name, retries - 1)
+  end
+
+  defp handle_command_retry(_command_name, _module, guild_id, display_name, 0, reason) do
+    Logger.error("Failed to add command #{display_name} for guild #{guild_id} after all retries: #{reason}")
   end
 end

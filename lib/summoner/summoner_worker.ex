@@ -133,8 +133,8 @@ defmodule Tft_tracker.SummonerWorker do
         StructuredLogger.log_summoner_event(state.summoner_puuid, "Summoner entered game", new_game_data.game_id, context)
 
         try do
-          guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]}, 5000)
-          channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids}, 5000)
+          guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]}, 10000)
+          channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids}, 10000)
 
           # Spieler-Daten abrufen, inklusive Tag für vollständigen Namen
           game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
@@ -147,7 +147,7 @@ defmodule Tft_tracker.SummonerWorker do
               ])
 
               # Fetch summoner rank data from Redis or API, specific for the current queue
-              platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, state[:summoner_puuid]}, 5000)
+              platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, state[:summoner_puuid]}, 10000)
               platform_atom = if platform, do: String.to_atom(platform), else: nil
 
               # Get rank specifically for the current queue using puuid
@@ -156,7 +156,7 @@ defmodule Tft_tracker.SummonerWorker do
                   {:ok, data} ->
                     # Save current rank data with game ID to use for LP comparison when game ends
                     try do
-                      GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data}, 5000)
+                      GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data}, 10000)
                       StructuredLogger.log(:info, "Saved pre-game rank", context, [
                         tier: data["tier"],
                         rank: data["rank"],
@@ -172,7 +172,7 @@ defmodule Tft_tracker.SummonerWorker do
                       {:ok, data} ->
                         # Save fallback rank data
                         try do
-                          GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data}, 5000)
+                          GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data}, 10000)
                           StructuredLogger.log(:info, "Saved fallback pre-game rank", context, [
                             tier: data["tier"],
                             rank: data["rank"],
@@ -206,7 +206,7 @@ defmodule Tft_tracker.SummonerWorker do
                 {:ok, message_ids} ->
                   Logger.info("Successfully dispatched in-game embed to #{length(message_ids)} channels for game #{new_game_data.game_id}")
                   # Store message IDs for later editing when game ends
-                  case GenServer.call(Tft_tracker.RedisWorker, {:store_game_message_ids, new_game_data.puuid, new_game_data.game_id, message_ids}) do
+                  case GenServer.call(Tft_tracker.RedisWorker, {:store_game_message_ids, new_game_data.puuid, new_game_data.game_id, message_ids}, 10000) do
                     :ok ->
                       Logger.info("Successfully stored #{length(message_ids)} message IDs for game #{new_game_data.game_id} (puuid: #{new_game_data.puuid})")
                     result ->
@@ -221,7 +221,27 @@ defmodule Tft_tracker.SummonerWorker do
           end
         rescue
           e ->
-            StructuredLogger.log_error("Error processing in-game notification", e, context)
+            error_details = %{
+              error_type: e.__struct__,
+              error_message: Exception.message(e),
+              game_id: new_game_data.game_id,
+              queue_id: new_game_data.queue_id,
+              summoner_puuid: state[:summoner_puuid]
+            }
+            StructuredLogger.log_error("Error processing in-game notification", e, context, error_details)
+        catch
+          :exit, {:timeout, {GenServer, :call, [Tft_tracker.RedisWorker, operation | _]}} ->
+            StructuredLogger.log(:error, "Redis timeout during in-game notification", context, [
+              operation: operation,
+              game_id: new_game_data.game_id,
+              summoner_puuid: state[:summoner_puuid]
+            ])
+          :exit, reason ->
+            StructuredLogger.log(:error, "Process exit during in-game notification", context, [
+              reason: reason,
+              game_id: new_game_data.game_id,
+              summoner_puuid: state[:summoner_puuid]
+            ])
         end
       end
     end
