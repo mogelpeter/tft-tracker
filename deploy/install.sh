@@ -55,25 +55,55 @@ get_docker_compose_cmd() {
 check_ssh_access() {
     print_info "Checking SSH access to GitHub..."
 
-    # Test SSH connection to GitHub
-    if ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1 | grep -q "successfully authenticated"; then
-        print_success "SSH key authentication to GitHub is working"
-        return 0
-    else
-        print_warning "SSH key authentication to GitHub failed"
-        print_info "Please ensure your SSH key is added to GitHub and the SSH agent is running"
-        print_info "To set up SSH key authentication:"
-        echo "1. Generate SSH key (if not exists): ssh-keygen -t ed25519 -C \"your_email@example.com\""
-        echo "2. Add to SSH agent: ssh-add ~/.ssh/id_ed25519"
-        echo "3. Copy public key: cat ~/.ssh/id_ed25519.pub"
-        echo "4. Add to GitHub: https://github.com/settings/keys"
-        echo "5. Test connection: ssh -T git@github.com"
-        echo
-        read -p "Do you want to continue anyway? (y/N): " -n 1 -r
-        echo
-        if [[ ! $REPLY =~ ^[Yy]$ ]]; then
-            exit 1
+    # Get the actual user who ran sudo (not root)
+    local actual_user="${SUDO_USER:-$USER}"
+    local user_home
+
+    if [[ "$actual_user" != "root" ]]; then
+        user_home=$(eval echo "~$actual_user")
+        print_info "Checking SSH access for user: $actual_user"
+
+        # Test SSH connection as the actual user
+        if sudo -u "$actual_user" ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1 | grep -q "successfully authenticated"; then
+            print_success "SSH key authentication to GitHub is working for user $actual_user"
+
+            # Check if SSH keys exist in user's directory
+            if [[ -f "$user_home/.ssh/id_ed25519" ]] || [[ -f "$user_home/.ssh/id_rsa" ]] || [[ -f "$user_home/.ssh/id_ecdsa" ]]; then
+                print_info "SSH keys found in $user_home/.ssh/"
+                print_info "These will be copied to /root/.ssh/ for the deployment service"
+            fi
+
+            return 0
         fi
+    else
+        # Running as actual root user
+        if ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1 | grep -q "successfully authenticated"; then
+            print_success "SSH key authentication to GitHub is working"
+            return 0
+        fi
+    fi
+
+    print_warning "SSH key authentication to GitHub failed"
+    print_info "Please ensure your SSH key is added to GitHub and the SSH agent is running"
+
+    if [[ "$actual_user" != "root" ]]; then
+        print_info "Testing as user: $actual_user (home: $user_home)"
+        echo "Test your SSH connection manually:"
+        echo "  ssh -T git@github.com"
+        echo
+    fi
+
+    print_info "To set up SSH key authentication:"
+    echo "1. Generate SSH key (if not exists): ssh-keygen -t ed25519 -C \"your_email@example.com\""
+    echo "2. Add to SSH agent: ssh-add ~/.ssh/id_ed25519"
+    echo "3. Copy public key: cat ~/.ssh/id_ed25519.pub"
+    echo "4. Add to GitHub: https://github.com/settings/keys"
+    echo "5. Test connection: ssh -T git@github.com"
+    echo
+    read -p "Do you want to continue anyway? (y/N): " -n 1 -r
+    echo
+    if [[ ! $REPLY =~ ^[Yy]$ ]]; then
+        exit 1
     fi
 }
 
@@ -152,6 +182,59 @@ clone_repository() {
     chmod +x deploy/install.sh
 
     print_success "Repository cloned and configured"
+}
+
+copy_ssh_keys() {
+    print_info "Configuring SSH keys for deployment service..."
+
+    # Get the actual user who ran sudo
+    local actual_user="${SUDO_USER:-$USER}"
+    local user_home
+
+    if [[ "$actual_user" != "root" ]]; then
+        user_home=$(eval echo "~$actual_user")
+
+        # Create root SSH directory if it doesn't exist
+        mkdir -p /root/.ssh
+        chmod 700 /root/.ssh
+
+        # Copy SSH keys from user to root
+        local keys_copied=false
+        for key_type in id_ed25519 id_rsa id_ecdsa; do
+            if [[ -f "$user_home/.ssh/$key_type" ]]; then
+                print_info "Copying SSH key: $key_type"
+                cp "$user_home/.ssh/$key_type"* /root/.ssh/ 2>/dev/null || true
+                keys_copied=true
+            fi
+        done
+
+        if [[ "$keys_copied" == "true" ]]; then
+            # Set proper permissions
+            chown -R root:root /root/.ssh/
+            chmod 600 /root/.ssh/id_*
+            chmod 644 /root/.ssh/id_*.pub 2>/dev/null || true
+
+            # Copy SSH config if it exists
+            if [[ -f "$user_home/.ssh/config" ]]; then
+                cp "$user_home/.ssh/config" /root/.ssh/
+                chown root:root /root/.ssh/config
+                chmod 600 /root/.ssh/config
+                print_info "Copied SSH config"
+            fi
+
+            # Test SSH connection as root
+            if ssh -T git@github.com -o StrictHostKeyChecking=no -o ConnectTimeout=10 2>&1 | grep -q "successfully authenticated"; then
+                print_success "SSH keys successfully configured for root user"
+            else
+                print_warning "SSH keys copied but authentication test failed"
+                print_info "You may need to add the key to SSH agent: ssh-add /root/.ssh/id_ed25519"
+            fi
+        else
+            print_warning "No SSH keys found to copy from $user_home/.ssh/"
+        fi
+    else
+        print_info "Running as root user - SSH keys should already be available"
+    fi
 }
 
 configure_script() {
@@ -306,6 +389,7 @@ main() {
     check_ssh_access
     setup_docker
     clone_repository
+    copy_ssh_keys
     configure_script
     install_service
     create_management_script
