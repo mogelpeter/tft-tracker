@@ -77,7 +77,7 @@ defmodule Tft_tracker.Commands.Link do
     Process.sleep(500)
 
     case SummonerVerifier.verify_from_riot_name(game_name, tag_line, String.to_atom(platform)) do
-      {:ok, puuid, summoner_id} ->
+      {:ok, puuid, summoner_id, icon_id} ->
         try do
           Logger.info("Admin #{admin_user_id} linking summoner #{game_name}##{tag_line} to user #{target_user_id}")
 
@@ -89,6 +89,7 @@ defmodule Tft_tracker.Commands.Link do
             game_name: game_name,
             tag_line: tag_line,
             summoner_id: summoner_id,
+            icon_id: icon_id,
             user_id: target_user_id, # Link to target user, not admin
             interaction_token: interaction.token,
             is_admin_link: true

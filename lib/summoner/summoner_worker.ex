@@ -201,13 +201,19 @@ defmodule Tft_tracker.SummonerWorker do
               )
 
               # Send embed and store message IDs for later editing
+              Logger.debug("Attempting to dispatch in-game embed to #{length(channel_ids)} channels for game #{new_game_data.game_id}")
               case Tft_tracker.AlertsDispatcher.dispatch_embed_with_message_ids(embed, channel_ids) do
                 {:ok, message_ids} ->
+                  Logger.info("Successfully dispatched in-game embed to #{length(message_ids)} channels for game #{new_game_data.game_id}")
                   # Store message IDs for later editing when game ends
-                  GenServer.call(Tft_tracker.RedisWorker, {:store_game_message_ids, new_game_data.puuid, new_game_data.game_id, message_ids})
-                  Logger.debug("Stored #{length(message_ids)} message IDs for game #{new_game_data.game_id}")
+                  case GenServer.call(Tft_tracker.RedisWorker, {:store_game_message_ids, new_game_data.puuid, new_game_data.game_id, message_ids}) do
+                    :ok ->
+                      Logger.info("Successfully stored #{length(message_ids)} message IDs for game #{new_game_data.game_id} (puuid: #{new_game_data.puuid})")
+                    result ->
+                      Logger.error("Failed to store message IDs for game #{new_game_data.game_id}: #{inspect(result)}")
+                  end
                 {:error, reason} ->
-                  Logger.warning("Failed to dispatch in-game embed: #{reason}")
+                  Logger.error("Failed to dispatch in-game embed for game #{new_game_data.game_id}: #{inspect(reason)}")
               end
 
             _ ->

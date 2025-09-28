@@ -15,6 +15,9 @@ defmodule Tft_tracker.CommandHandler do
       4 -> # APPLICATION_COMMAND_AUTOCOMPLETE
         handle_autocomplete(interaction)
 
+      3 -> # MESSAGE_COMPONENT
+        handle_component_interaction(interaction)
+
       2 -> # APPLICATION_COMMAND
         # If it's an untrack command, update command registration
         if interaction.data.name == "untrack" && interaction.data.type == 1 do # CHAT_INPUT type
@@ -43,9 +46,6 @@ defmodule Tft_tracker.CommandHandler do
     guild_id = interaction.guild_id
 
     case command_name do
-      "profile" ->
-        handle_profile_autocomplete(interaction, user_id, guild_id)
-
       "removeadmin" ->
         handle_removeadmin_autocomplete(interaction, user_id)
 
@@ -58,22 +58,6 @@ defmodule Tft_tracker.CommandHandler do
     end
   end
 
-  # Handle profile command autocomplete for summoner selection
-  defp handle_profile_autocomplete(interaction, user_id, guild_id) do
-    summoner_details = GenServer.call(Tft_tracker.RedisWorker, {:get_user_summoner_details, user_id, guild_id})
-
-    choices = Enum.map(summoner_details, fn summoner ->
-      %{
-        name: summoner.display_name,
-        value: summoner.puuid
-      }
-    end)
-
-    Nostrum.Api.create_interaction_response(interaction, %{
-      type: 8, # APPLICATION_COMMAND_AUTOCOMPLETE_RESULT
-      data: %{choices: choices}
-    })
-  end
 
   # Handle removeadmin command autocomplete for admin selection
   defp handle_removeadmin_autocomplete(interaction, user_id) do
@@ -106,6 +90,38 @@ defmodule Tft_tracker.CommandHandler do
         data: %{choices: []}
       })
     end
+  end
+
+  # Handle component interactions (buttons, select menus, etc.)
+  defp handle_component_interaction(interaction) do
+    custom_id = interaction.data.custom_id
+
+    case custom_id do
+      "profile_summoner_select" ->
+        handle_profile_summoner_select(interaction)
+
+      _ ->
+        # Unknown component interaction
+        Nostrum.Api.create_interaction_response(interaction, %{
+          type: 4, # CHANNEL_MESSAGE_WITH_SOURCE
+          data: %{content: "Unknown interaction.", flags: 64} # EPHEMERAL
+        })
+    end
+  end
+
+  # Handle profile summoner selection from dropdown
+  defp handle_profile_summoner_select(interaction) do
+    selected_puuid = List.first(interaction.data.values)
+
+    # Acknowledge the component interaction first
+    Nostrum.Api.create_interaction_response(interaction, %{
+      type: 6 # DEFERRED_UPDATE_MESSAGE
+    })
+
+    # Then process the profile display in background
+    Task.start(fn ->
+      Tft_tracker.Commands.Profile.show_summoner_profile(interaction, selected_puuid)
+    end)
   end
   
   def handle_event(_), do: :noop

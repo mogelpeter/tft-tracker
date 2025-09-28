@@ -16,20 +16,13 @@ defmodule Tft_tracker.Commands.Profile do
     guild_id = interaction.guild_id
     user_id = "#{interaction.user.id}"
 
-    # Get selected summoner if provided
-    options = interaction.data.options
-    |> Enum.map(&{&1.name, &1.value})
-    |> Enum.into(%{})
-
-    selected_summoner = options["summoner"]
-
     # Send immediate response first
     initial_embed = create_loading_embed()
     response = [embeds: [initial_embed]]
 
     # Then process profile data in background
     Task.start(fn ->
-      process_profile_async(interaction, guild_id, user_id, selected_summoner)
+      process_profile_async(interaction, guild_id, user_id)
     end)
 
     # Respond immediately
@@ -37,7 +30,7 @@ defmodule Tft_tracker.Commands.Profile do
   end
 
   # Process profile retrieval asynchronously
-  defp process_profile_async(interaction, guild_id, user_id, selected_summoner) do
+  defp process_profile_async(interaction, guild_id, user_id) do
     # Short delay for initial response
     Process.sleep(500)
 
@@ -49,44 +42,91 @@ defmodule Tft_tracker.Commands.Profile do
       embed = create_no_profile_embed()
       Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
     else
-      # Get the selected summoner or first one if not specified
-      puuid = if selected_summoner && selected_summoner in user_summoners do
-        selected_summoner
+      # If user has multiple summoners, show selection menu; otherwise show the single profile
+      if length(user_summoners) > 1 do
+        show_summoner_selection_menu(interaction, user_summoners, guild_id)
       else
-        List.first(user_summoners)
-      end
-
-      try do
-        # Get summoner data
-        game_name = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_name, puuid})
-        tag_line = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_tag, puuid})
-        platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, puuid})
-        icon_id = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_icon_id, puuid})
-
-        if game_name && tag_line && platform do
-          # Get rank data for both Solo and Double Up
-          solo_rank = HttpClient.get_summoner_rank(puuid, String.to_atom(platform), 1100) # TFT Ranked Solo
-          double_up_rank = HttpClient.get_summoner_rank(puuid, String.to_atom(platform), 1160) # TFT Double Up
-
-          embed = create_profile_embed(game_name, tag_line, platform, icon_id, solo_rank, double_up_rank)
-          Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
-        else
-          embed = create_error_embed("Failed to retrieve profile data. Please try tracking your summoner again.")
-          Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
-        end
-      rescue
-        e ->
-          Logger.error("Error retrieving profile: #{inspect(e)}")
-          embed = create_error_embed("An error occurred while retrieving your profile.")
-          Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
-      catch
-        :exit, reason ->
-          Logger.error("Exit when retrieving profile: #{inspect(reason)}")
-          embed = create_error_embed("Timeout when retrieving profile data. Please try again later.")
-          Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
+        # Show profile for the single summoner
+        puuid = List.first(user_summoners)
+        show_summoner_profile(interaction, puuid)
       end
     end
   end
+
+  # Show selection menu when user has multiple summoners
+  defp show_summoner_selection_menu(interaction, user_summoners, guild_id) do
+    # Create select menu options for each summoner
+    options = Enum.map(user_summoners, fn puuid ->
+      game_name = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_name, puuid})
+      tag_line = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_tag, puuid})
+      platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, puuid})
+
+      display_name = if game_name && tag_line do
+        "#{game_name}##{tag_line} (#{String.upcase(platform || "Unknown")})"
+      else
+        "Unknown summoner (#{String.upcase(platform || "Unknown")})"
+      end
+
+      %{
+        label: display_name,
+        value: puuid,
+        description: "View profile for this summoner"
+      }
+    end)
+
+    select_menu = %{
+      type: 3, # STRING_SELECT
+      custom_id: "profile_summoner_select",
+      placeholder: "Choose a summoner to view profile...",
+      options: options
+    }
+
+    embed = %Nostrum.Struct.Embed{}
+    |> put_title("Select Summoner Profile")
+    |> put_description("You have multiple linked summoners. Please select which one to view:")
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
+    |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
+    |> put_color(0x3498DB)
+
+    Api.edit_interaction_response(interaction.token, %{
+      embeds: [embed],
+      components: [%{type: 1, components: [select_menu]}]
+    })
+  end
+
+  # Show profile for a specific summoner
+  def show_summoner_profile(interaction, puuid) do
+    try do
+      # Get summoner data
+      game_name = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_name, puuid})
+      tag_line = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_tag, puuid})
+      platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, puuid})
+      icon_id = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_icon_id, puuid})
+
+      if game_name && tag_line && platform do
+        # Get rank data for both Solo and Double Up
+        solo_rank = HttpClient.get_summoner_rank(puuid, String.to_atom(platform), 1100) # TFT Ranked Solo
+        double_up_rank = HttpClient.get_summoner_rank(puuid, String.to_atom(platform), 1160) # TFT Double Up
+
+        embed = create_profile_embed(game_name, tag_line, platform, icon_id, solo_rank, double_up_rank)
+        Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
+      else
+        embed = create_error_embed("Failed to retrieve profile data. Please try tracking your summoner again.")
+        Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
+      end
+    rescue
+      e ->
+        Logger.error("Error retrieving profile: #{inspect(e)}")
+        embed = create_error_embed("An error occurred while retrieving your profile.")
+        Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
+    catch
+      :exit, reason ->
+        Logger.error("Exit when retrieving profile: #{inspect(reason)}")
+        embed = create_error_embed("Timeout when retrieving profile data. Please try again later.")
+        Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
+    end
+  end
+
 
   # Create loading embed
   defp create_loading_embed() do
@@ -142,7 +182,7 @@ defmodule Tft_tracker.Commands.Profile do
     embed = %Nostrum.Struct.Embed{}
     |> put_title("#{game_name}##{tag_line}")
     |> put_url(lolchess_url)
-    |> put_thumbnail("#{EmbedConstants.profile_icon_url()}#{icon_id || "0"}.png")
+    |> put_thumbnail("#{EmbedConstants.profile_icon_url()}#{icon_id || "29"}.png")
     |> put_description(description)
 
     # Add TFT Solo Ranked stats
@@ -205,17 +245,7 @@ defmodule Tft_tracker.Commands.Profile do
   end
 
   @impl true
-  def options() do
-    [
-      %{
-        type: :string,
-        name: "summoner",
-        description: "Select which linked summoner to view (optional)",
-        required: false,
-        autocomplete: true
-      }
-    ]
-  end
+  def options(), do: []
 
   @impl true
   def type(), do: :slash

@@ -179,15 +179,18 @@ defp fetch_game_results(game_id, platform, puuid, _summoner_id, icon_id, pregame
         )
 
         # Try to edit existing in-game messages, fallback to new messages if not found
+        Logger.debug("Attempting to retrieve message IDs for game #{game_id} (puuid: #{puuid})")
         message_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_game_message_ids, puuid, game_id})
+        Logger.debug("Retrieved #{length(message_ids)} message IDs for game #{game_id}: #{inspect(message_ids)}")
 
         if length(message_ids) > 0 do
           Logger.info("Editing #{length(message_ids)} existing in-game messages for game #{game_id}")
           AlertsDispatcher.edit_messages(message_ids, embed)
           # Clean up stored message IDs
           GenServer.call(Tft_tracker.RedisWorker, {:delete_game_message_ids, puuid, game_id})
+          Logger.info("Successfully edited existing messages and cleaned up message IDs for game #{game_id}")
         else
-          Logger.info("No existing messages found, sending new game result embed")
+          Logger.info("No existing messages found for game #{game_id} (puuid: #{puuid}), sending new game result embed")
           case AlertsDispatcher.dispatch_embed(embed, channel_ids) do
             :no_valid_channels ->
               Logger.warning("No valid channels found for dispatching game result embed")

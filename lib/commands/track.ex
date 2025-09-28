@@ -46,11 +46,11 @@ defmodule Tft_tracker.Commands.Track do
     Process.sleep(500)
     
     case SummonerVerifier.verify_from_riot_name(game_name, tag_line, String.to_atom(platform)) do
-      {:ok, puuid, summoner_id} ->
+      {:ok, puuid, summoner_id, icon_id} ->
         # Since we already sent an initial response, we must now use edit_interaction_response
         try do
           Logger.info("Verified summoner #{game_name}##{tag_line}, now registering...")
-          
+
           # Prepare data for registration
           register_data = %{
             puuid: puuid,
@@ -59,6 +59,7 @@ defmodule Tft_tracker.Commands.Track do
             game_name: game_name,
             tag_line: tag_line,
             summoner_id: summoner_id,
+            icon_id: icon_id,
             user_id: user_id,
             interaction_token: interaction.token
           }

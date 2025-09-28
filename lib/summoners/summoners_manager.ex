@@ -83,6 +83,7 @@ defmodule Tft_tracker.SummonersManager do
       game_name: game_name,
       tag_line: tag_line,
       summoner_id: summoner_id,
+      icon_id: icon_id,
       user_id: user_id,
       interaction_token: interaction_token
     } = register_data
@@ -93,7 +94,7 @@ defmodule Tft_tracker.SummonersManager do
     # Start the registration in a separate process to avoid blocking the GenServer
     Task.start(fn ->
       Logger.info("Beginning registration for #{game_name}##{tag_line} (#{puuid})")
-      case register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id) do
+      case register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id) do
         :ok ->
           # On success, update the original embed based on operation type
           Logger.info("Successfully registered summoner #{game_name}##{tag_line}")
@@ -131,8 +132,8 @@ defmodule Tft_tracker.SummonersManager do
 
   # Keep synchronous handler for tests
   @impl true
-  def handle_call({:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id}, _from, state) do
-    result = register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id)
+  def handle_call({:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id}, _from, state) do
+    result = register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id)
     {:reply, result, state}
   end
 
@@ -196,14 +197,14 @@ defmodule Tft_tracker.SummonersManager do
     end
   end
 
-  defp register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id) do
+  defp register_summoner(puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id) do
     # Improved error handling with Try/Rescue
     try do
       # DB writes
       Logger.info("Registering new summoner infos for #{puuid} on #{guild_id} to DB (tracked by user #{user_id})...")
 
       # Time-intensive operation with timeout handling
-      case GenServer.call(Tft_tracker.RedisWorker, {:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id}, 10000) do
+      case GenServer.call(Tft_tracker.RedisWorker, {:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id}, 10000) do
         :ok ->
           Logger.debug("Starting summoner workers for #{puuid}... ")
           # Start summoner work

@@ -25,8 +25,8 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   @impl true
-  def handle_call({:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id}, _from, state) do
-    result = register_summoner(state.redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id)
+  def handle_call({:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id}, _from, state) do
+    result = register_summoner(state.redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id)
     {:reply, result, state}
   end
 
@@ -194,8 +194,8 @@ defmodule Tft_tracker.RedisWorker do
     {:reply, result, state}
   end
 
-  @spec register_summoner(pid(), String.t(), Platforms.t(), String.t(), String.t(), String.t(), String.t(), String.t()) :: :ok | :error
-  defp register_summoner(redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, user_id) do
+  @spec register_summoner(pid(), String.t(), Platforms.t(), String.t(), String.t(), String.t(), String.t(), integer(), String.t()) :: :ok | :error
+  defp register_summoner(redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id) do
     Logger.debug("Registering summoner #{puuid} with associated guild_id #{guild_id} and platform #{platform} ...")
 
     try do
@@ -205,6 +205,7 @@ defmodule Tft_tracker.RedisWorker do
         ["SET", "summoner:#{puuid}:name", game_name],
         ["SET", "summoner:#{puuid}:tag", tag_line],
         ["SET", "summoner:#{puuid}:id", summoner_id],
+        ["SET", "summoner:#{puuid}:icon_id", icon_id],
         ["SET", "guild:#{guild_id}:summoner:#{puuid}:owner", user_id], # Store the owner
         ["SADD", "guild:#{guild_id}:user:#{user_id}:summoners", puuid], # Store summoners per user in guild
         ["SADD", "summoners", "#{puuid}"],
@@ -415,15 +416,15 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_summoner_icon_id(pid(), String.t()) :: integer()
+  @spec get_summoner_icon_id(pid(), String.t()) :: String.t() | nil
   defp get_summoner_icon_id(redix_pid, puuid) do
     Logger.debug("Fetching icon_id for summoner #{puuid}...")
     try do
       Redix.command!(redix_pid, ["GET", "summoner:#{puuid}:icon_id"], timeout: @redis_timeout)
     rescue
-      e -> 
+      e ->
         Logger.error("Exception fetching summoner icon ID: #{inspect(e)}")
-        "0"
+        nil
     end
   end
 
@@ -522,38 +523,53 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Store message IDs for a game's in-game embed for later editing
-  @spec store_game_message_ids(pid(), String.t(), String.t(), list()) :: Redix.Protocol.redis_value()
+  @spec store_game_message_ids(pid(), String.t(), String.t(), list()) :: :ok | :error
   defp store_game_message_ids(redix_pid, puuid, game_id, message_ids) do
-    Logger.debug("Storing message IDs for game #{game_id} of summoner #{puuid}")
+    Logger.debug("Storing #{length(message_ids)} message IDs for game #{game_id} of summoner #{puuid}: #{inspect(message_ids)}")
     try do
       # Store as JSON for easy retrieval
       json_data = Jason.encode!(message_ids)
-      Redix.command!(redix_pid, ["SET", "game:#{puuid}:#{game_id}:messages", json_data], timeout: @redis_timeout)
-      # Set expiration to 24 hours in case the game never finishes
-      Redix.command!(redix_pid, ["EXPIRE", "game:#{puuid}:#{game_id}:messages", 86400], timeout: @redis_timeout)
+      case Redix.command!(redix_pid, ["SET", "game:#{puuid}:#{game_id}:messages", json_data], timeout: @redis_timeout) do
+        "OK" ->
+          # Set expiration to 24 hours in case the game never finishes
+          Redix.command!(redix_pid, ["EXPIRE", "game:#{puuid}:#{game_id}:messages", 86400], timeout: @redis_timeout)
+          Logger.debug("Successfully stored message IDs for game #{game_id}")
+          :ok
+        result ->
+          Logger.error("Unexpected result storing message IDs: #{inspect(result)}")
+          :error
+      end
     rescue
       e ->
         Logger.error("Exception storing game message IDs: #{inspect(e)}")
-        nil
+        :error
     end
   end
 
   # Get message IDs for a game's in-game embed
-  @spec get_game_message_ids(pid(), String.t(), String.t()) :: list() | nil
+  @spec get_game_message_ids(pid(), String.t(), String.t()) :: list()
   defp get_game_message_ids(redix_pid, puuid, game_id) do
-    Logger.debug("Fetching message IDs for game #{game_id} of summoner #{puuid}")
+    key = "game:#{puuid}:#{game_id}:messages"
+    Logger.debug("Fetching message IDs for game #{game_id} of summoner #{puuid} (key: #{key})")
     try do
-      case Redix.command!(redix_pid, ["GET", "game:#{puuid}:#{game_id}:messages"], timeout: @redis_timeout) do
-        nil -> []
+      case Redix.command!(redix_pid, ["GET", key], timeout: @redis_timeout) do
+        nil ->
+          Logger.debug("No message IDs found for key #{key}")
+          []
         json_data ->
+          Logger.debug("Found stored data for key #{key}: #{json_data}")
           case Jason.decode(json_data) do
-            {:ok, message_ids} -> message_ids
-            {:error, _} -> []
+            {:ok, message_ids} ->
+              Logger.debug("Successfully decoded #{length(message_ids)} message IDs")
+              message_ids
+            {:error, reason} ->
+              Logger.error("Failed to decode JSON for key #{key}: #{inspect(reason)}")
+              []
           end
       end
     rescue
       e ->
-        Logger.error("Exception fetching game message IDs: #{inspect(e)}")
+        Logger.error("Exception fetching game message IDs for key #{key}: #{inspect(e)}")
         []
     end
   end
@@ -669,7 +685,7 @@ defmodule Tft_tracker.RedisWorker do
         name = get_summoner_name(redix_pid, puuid) || "Unknown"
         tag = get_summoner_tag(redix_pid, puuid) || "0000"
         platform = get_summoner_platform(redix_pid, puuid) || "unknown"
-        icon_id = get_summoner_icon_id(redix_pid, puuid) || "0"
+        icon_id = get_summoner_icon_id(redix_pid, puuid)
 
         %{
           puuid: puuid,

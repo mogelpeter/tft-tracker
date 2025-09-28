@@ -7,7 +7,7 @@ defmodule Tft_tracker.SummonerVerifier do
   alias Tft_tracker.Types.Platforms
   alias Tft_tracker.HttpClient
 
-  @spec verify_from_riot_name(String.t(), String.t(), Platforms.t()) :: {:ok, String.t(), String.t()} | :no_summoner_found
+  @spec verify_from_riot_name(String.t(), String.t(), Platforms.t()) :: {:ok, String.t(), String.t(), integer()} | :no_summoner_found
   def verify_from_riot_name(game_name, tag_line, platform) do
     Logger.debug("Checking if #{game_name}##{tag_line} is a valid TFT summoner in #{platform}... ")
     case HttpClient.get_riot_account_from_id(game_name, tag_line) do
@@ -18,7 +18,8 @@ defmodule Tft_tracker.SummonerVerifier do
             Logger.debug("Summoner found for PUUID: #{puuid} on #{platform}")
             # TFT endpoint doesn't provide id field, use puuid as fallback
             summoner_id = body["id"] || puuid
-            {:ok, puuid, summoner_id}
+            icon_id = body["profileIconId"] || 29
+            {:ok, puuid, summoner_id, icon_id}
           :not_exist ->
             :no_summoner_found
           {:error, reason} ->
