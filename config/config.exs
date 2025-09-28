@@ -3,6 +3,9 @@ import Config
 config :nostrum,
   num_shards: :auto
 
+config :hammer,
+  backend: {Hammer.Backend.ETS, [expiry_ms: 60_000 * 60 * 4, cleanup_interval_ms: 60_000 * 10]}
+
 config :logger, 
   backends: [:console], # Removed {LoggerFileBackend, :file_log}
   handle_otp_reports: true,
