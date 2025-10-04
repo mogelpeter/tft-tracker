@@ -50,9 +50,44 @@ defmodule Tft_tracker.Commands.SetChannel do
       error ->
         Logger.error("Failed to set notification channel for guild #{interaction.guild_id}: #{inspect(error)}")
 
+        # Provide specific error messages based on the error type
+        {title, description} = case error do
+          {:error, reason} when is_binary(reason) and reason =~ "read-only" ->
+            {"🔒 Database Read-Only Error",
+             """
+             **The database is currently in read-only mode.**
+
+             This typically means the Redis instance is configured as a replica rather than the master server.
+
+             **For administrators:**
+             • Check that `REDIS_HOST` points to the master Redis instance
+             • Verify Redis configuration allows write operations
+             • Contact your system administrator if this persists
+
+             **Error details:** #{reason}
+             """}
+
+          _ ->
+            {"❌ Configuration Failed",
+             """
+             **Failed to save the notification channel.**
+
+             This could be due to:
+             • Temporary database connectivity issues
+             • Configuration problems
+             • Insufficient permissions
+
+             Please try again in a few moments. If the problem persists, contact an administrator.
+
+             **Error details:** #{inspect(error)}
+             """}
+        end
+
         error_embed = %Nostrum.Struct.Embed{}
-          |> put_title("❌ Configuration Failed")
-          |> put_description("Failed to save the notification channel. Please try again later.")
+          |> put_title(title)
+          |> put_description(description)
+          |> put_footer("TFT Tracker • Error Details", DiscordHelpers.get_bot_avatar_url())
+          |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
           |> put_color(DiscordHelpers.error_color())
 
         [embeds: [error_embed]]

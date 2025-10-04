@@ -20,8 +20,20 @@ defmodule Tft_tracker.RedisWorker do
     host = Application.get_env(:tft_tracker, :redis_host)
     port = Application.get_env(:tft_tracker, :redis_port)
 
-    {:ok, redix_pid} = Redix.start_link(host: host, port: String.to_integer(port), name: :redix, timeout: @redis_timeout)
-    {:ok, %{redix_pid: redix_pid}}
+    case Redix.start_link(host: host, port: String.to_integer(port), name: :redix, timeout: @redis_timeout) do
+      {:ok, redix_pid} ->
+        case validate_redis_connection(redix_pid) do
+          :ok ->
+            Logger.info("Redis connection established and validated successfully")
+            {:ok, %{redix_pid: redix_pid}}
+          {:error, reason} ->
+            Logger.error("Redis connection validation failed: #{reason}")
+            {:stop, {:redis_validation_failed, reason}}
+        end
+      {:error, reason} ->
+        Logger.error("Failed to connect to Redis: #{inspect(reason)}")
+        {:stop, {:redis_connection_failed, reason}}
+    end
   end
 
   @impl true
@@ -249,14 +261,17 @@ defmodule Tft_tracker.RedisWorker do
           end
 
           :ok
+        {:error, %Redix.Error{message: message}} when message =~ "READONLY" ->
+          Logger.error("Redis is read-only during summoner registration: #{message}")
+          {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
         {:error, e} ->
           Logger.error("Redis error during summoner registration: #{inspect(e)}")
-          :error
+          {:error, "Database error: #{inspect(e)}"}
       end
     rescue
-      e -> 
+      e ->
         Logger.error("Exception during Redis operation: #{inspect(e)}")
-        :error
+        {:error, "Database connection error: #{inspect(e)}"}
     end
   end
 
@@ -387,15 +402,23 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec set_guild_channel(pid(), String.t(), String.t()) :: Redix.Protocol.redis_value()
+  @spec set_guild_channel(pid(), String.t(), String.t()) :: Redix.Protocol.redis_value() | {:error, String.t()}
   defp set_guild_channel(redix_pid, guild_id, channel_id) do
     Logger.debug("Writing channel ID #{channel_id} for guild ID #{guild_id}...")
     try do
-      Redix.command!(redix_pid, ["SET", "guild:#{guild_id}:channel", channel_id], timeout: @redis_timeout)
+      case Redix.command(redix_pid, ["SET", "guild:#{guild_id}:channel", channel_id], timeout: @redis_timeout) do
+        {:ok, result} -> result
+        {:error, %Redix.Error{message: message}} when message =~ "READONLY" ->
+          Logger.error("Redis is read-only when setting guild channel: #{message}")
+          {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
+        {:error, reason} ->
+          Logger.error("Redis error setting guild channel: #{inspect(reason)}")
+          {:error, "Database error: #{inspect(reason)}"}
+      end
     rescue
-      e -> 
+      e ->
         Logger.error("Exception setting guild channel: #{inspect(e)}")
-        nil
+        {:error, "Database connection error: #{inspect(e)}"}
     end
   end
 
@@ -763,6 +786,37 @@ defmodule Tft_tracker.RedisWorker do
       e ->
         Logger.error("Exception fetching user summoner details: #{inspect(e)}")
         []
+    end
+  end
+
+  # Validate Redis connection and check for write permissions
+  defp validate_redis_connection(redix_pid) do
+    try do
+      # Test basic connectivity
+      case Redix.command(redix_pid, ["PING"], timeout: @redis_timeout) do
+        {:ok, "PONG"} ->
+          Logger.debug("Redis PING successful")
+
+          # Test write permissions with a temporary key
+          test_key = "tft_tracker:connection_test:#{System.system_time(:second)}"
+
+          case Redix.command(redix_pid, ["SET", test_key, "test", "EX", "1"], timeout: @redis_timeout) do
+            {:ok, "OK"} ->
+              Logger.debug("Redis write test successful")
+              # Clean up the test key
+              Redix.command(redix_pid, ["DEL", test_key], timeout: @redis_timeout)
+              :ok
+            {:error, %Redix.Error{message: message}} when message =~ "READONLY" ->
+              {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
+            {:error, reason} ->
+              {:error, "Redis write test failed: #{inspect(reason)}"}
+          end
+        {:error, reason} ->
+          {:error, "Redis connectivity test failed: #{inspect(reason)}"}
+      end
+    rescue
+      e ->
+        {:error, "Redis validation exception: #{inspect(e)}"}
     end
   end
 end
