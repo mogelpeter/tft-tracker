@@ -130,7 +130,7 @@ defmodule Tft_tracker.Logging.WebhookLogger do
     |> Enum.map(fn {key, value} ->
       %{
         name: String.capitalize(to_string(key)),
-        value: truncate_field_value(to_string(value)),
+        value: truncate_field_value(format_value(value)),
         inline: true
       }
     end)
@@ -142,6 +142,29 @@ defmodule Tft_tracker.Logging.WebhookLogger do
   defp truncate_message(message) do
     binary_part(message, 0, @max_message_length - 3) <> "..."
   end
+
+  defp format_value(value) when is_binary(value), do: value
+  defp format_value(value) when is_number(value), do: to_string(value)
+  defp format_value(value) when is_atom(value), do: to_string(value)
+  defp format_value(value) when is_map(value) do
+    # Format maps as key-value pairs
+    value
+    |> Enum.map(fn {k, v} -> "#{k}: #{format_simple_value(v)}" end)
+    |> Enum.join(", ")
+  end
+  defp format_value(value) when is_list(value) do
+    # Format lists as comma-separated values
+    value
+    |> Enum.map(&format_simple_value/1)
+    |> Enum.join(", ")
+  end
+  defp format_value(value), do: inspect(value)
+
+  # Helper for formatting simple values within maps/lists
+  defp format_simple_value(value) when is_binary(value), do: value
+  defp format_simple_value(value) when is_number(value), do: to_string(value)
+  defp format_simple_value(value) when is_atom(value), do: to_string(value)
+  defp format_simple_value(value), do: inspect(value)
 
   defp truncate_field_value(value) when byte_size(value) <= 1024, do: value
   defp truncate_field_value(value) do

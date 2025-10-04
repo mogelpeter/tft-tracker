@@ -24,10 +24,30 @@ defmodule Tft_tracker.RedisWorker do
       {:ok, redix_pid} ->
         case validate_redis_connection(redix_pid) do
           :ok ->
-            Logger.info("Redis connection established and validated successfully")
+            Logger.info("Redis connection established and validated successfully - write permissions confirmed")
             {:ok, %{redix_pid: redix_pid}}
           {:error, reason} ->
-            Logger.error("Redis connection validation failed: #{reason}")
+            Logger.error("CRITICAL: Redis connection validation failed - stopping application startup")
+            Logger.error("Redis validation error: #{reason}")
+
+            # Send critical error to webhook if possible
+            Task.start(fn ->
+              case Application.get_env(:tft_tracker, :webhook_url) do
+                nil -> :ok
+                webhook_url when is_binary(webhook_url) ->
+                  Tft_tracker.Logging.WebhookLogger.send_error(
+                    "🚨 CRITICAL: TFT Tracker startup failed due to Redis configuration issue",
+                    %{
+                      error: reason,
+                      solution: "Update REDIS_HOST environment variable to point to master Redis instance",
+                      node: node(),
+                      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+                    }
+                  )
+                _ -> :ok
+              end
+            end)
+
             {:stop, {:redis_validation_failed, reason}}
         end
       {:error, reason} ->
