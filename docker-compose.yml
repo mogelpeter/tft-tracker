@@ -1,6 +1,10 @@
 services:
   tft_tracker:
-    build: .
+    build:
+      context: .
+      args:
+        BUILD_DATE: "${BUILD_DATE:-$(date)}"
+        GIT_COMMIT: "${GIT_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')}"
     tty: true
     stdin_open: true
     container_name: tft_tracker_bot
