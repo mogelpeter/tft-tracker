@@ -9,7 +9,7 @@ defmodule Tft_tracker.CommandHandler do
   # we don't need to do anything more than load our commands, then pass any interaction_create
   # messages off to Nosedrum.Storage.Dispatcher
   def handle_event({:READY, data, _ws_state}), do: Consumer.Ready.handle(data)
-  
+
   def handle_event({:INTERACTION_CREATE, interaction, _}) do
     case interaction.type do
       4 -> # APPLICATION_COMMAND_AUTOCOMPLETE
@@ -39,11 +39,13 @@ defmodule Tft_tracker.CommandHandler do
     end
   end
 
+  def handle_event(_), do: :noop
+
   # Handle autocomplete requests
   defp handle_autocomplete(interaction) do
     command_name = interaction.data.name
     user_id = "#{interaction.user.id}"
-    guild_id = interaction.guild_id
+    _guild_id = interaction.guild_id
 
     case command_name do
       "removeadmin" ->
@@ -123,6 +125,4 @@ defmodule Tft_tracker.CommandHandler do
       Tft_tracker.Commands.Profile.show_summoner_profile(interaction, selected_puuid)
     end)
   end
-  
-  def handle_event(_), do: :noop
 end

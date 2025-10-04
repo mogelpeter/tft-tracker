@@ -52,46 +52,6 @@ defmodule Tft_tracker.SummonerWorker do
   end
 
   @impl true
-  def handle_cast(:initialize_live_worker, state) do
-    Logger.debug("Initializing live worker for summoner: #{state.summoner_puuid}")
-    
-    poller_child_specs = %{
-      id: "summoner_poller_live_#{state.summoner_puuid}",
-      start: {Tft_tracker.SummonerLivePollerWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]},
-      restart: :temporary
-    }
-    
-    case DynamicSupervisor.start_child(state.supervisor_pid, poller_child_specs) do
-      {:ok, pid} ->
-        Logger.debug("Successfully started live poller worker for summoner: #{state.summoner_puuid}")
-        {:noreply, %{state | poller_pid: pid}}
-      {:error, reason} ->
-        Logger.error("Failed to start live poller worker for summoner: #{state.summoner_puuid} with reason: #{inspect(reason)}")
-        {:noreply, state}
-    end
-  end
-  
-  @impl true
-  def handle_cast(:initialize_gametag_worker, state) do
-    Logger.debug("Initializing GameTag worker for summoner: #{state.summoner_puuid}")
-    
-    gametag_child_specs = %{
-      id: "summoner_gametag_#{state.summoner_puuid}",
-      start: {Tft_tracker.SummonerGametagWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]},
-      restart: :temporary
-    }
-    
-    case DynamicSupervisor.start_child(state.supervisor_pid, gametag_child_specs) do
-      {:ok, pid} ->
-        Logger.debug("Successfully started GameTag worker for summoner: #{state.summoner_puuid}")
-        {:noreply, %{state | gametag_pid: pid}}
-      {:error, reason} ->
-        Logger.error("Failed to start GameTag worker for summoner: #{state.summoner_puuid} with reason: #{inspect(reason)}")
-        {:noreply, state}
-    end
-  end
-
-  @impl true
   def handle_info({:live_response, new_game_data}, state) do
     Logger.debug("Received live response for summoner #{state.summoner_puuid}, in_game: #{new_game_data.in_game}, game_id: #{new_game_data.game_id || "none"}")
 
@@ -249,7 +209,47 @@ defmodule Tft_tracker.SummonerWorker do
     new_state = %{state | live_game_data: new_game_data}
     {:noreply, new_state}
   end
+
+  @impl true
+  def handle_cast(:initialize_live_worker, state) do
+    Logger.debug("Initializing live worker for summoner: #{state.summoner_puuid}")
+    
+    poller_child_specs = %{
+      id: "summoner_poller_live_#{state.summoner_puuid}",
+      start: {Tft_tracker.SummonerLivePollerWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]},
+      restart: :temporary
+    }
+    
+    case DynamicSupervisor.start_child(state.supervisor_pid, poller_child_specs) do
+      {:ok, pid} ->
+        Logger.debug("Successfully started live poller worker for summoner: #{state.summoner_puuid}")
+        {:noreply, %{state | poller_pid: pid}}
+      {:error, reason} ->
+        Logger.error("Failed to start live poller worker for summoner: #{state.summoner_puuid} with reason: #{inspect(reason)}")
+        {:noreply, state}
+    end
+  end
   
+  @impl true
+  def handle_cast(:initialize_gametag_worker, state) do
+    Logger.debug("Initializing GameTag worker for summoner: #{state.summoner_puuid}")
+    
+    gametag_child_specs = %{
+      id: "summoner_gametag_#{state.summoner_puuid}",
+      start: {Tft_tracker.SummonerGametagWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]},
+      restart: :temporary
+    }
+    
+    case DynamicSupervisor.start_child(state.supervisor_pid, gametag_child_specs) do
+      {:ok, pid} ->
+        Logger.debug("Successfully started GameTag worker for summoner: #{state.summoner_puuid}")
+        {:noreply, %{state | gametag_pid: pid}}
+      {:error, reason} ->
+        Logger.error("Failed to start GameTag worker for summoner: #{state.summoner_puuid} with reason: #{inspect(reason)}")
+        {:noreply, state}
+    end
+  end
+
   @impl true
   def terminate(reason, state) do
     alias Tft_tracker.Logging.StructuredLogger

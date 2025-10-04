@@ -148,7 +148,7 @@ defmodule Tft_tracker.Monitoring.MetricsCollector do
   end
 
   @impl true
-  def handle_cast({:performance, operation, duration_ms, context}, state) do
+  def handle_cast({:performance, operation, duration_ms, _context}, state) do
     perf_stats = Map.get(state.performance_metrics, operation, %{
       count: 0,
       total_duration: 0,

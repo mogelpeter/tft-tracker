@@ -92,12 +92,12 @@ defmodule Tft_tracker.Consumer.Ready do
         try do
           result = Nosedrum.Storage.Dispatcher.add_command(command_name, module, guild_id)
           send(parent, {:success, result})
-        catch
-          kind, reason ->
-            send(parent, {:error, {kind, reason}})
         rescue
           error ->
             send(parent, {:error, {:rescue, error}})
+        catch
+          kind, reason ->
+            send(parent, {:error, {kind, reason}})
         end
       end)
 
@@ -112,14 +112,14 @@ defmodule Tft_tracker.Consumer.Ready do
           Process.exit(pid, :kill)
           raise "Command registration timeout after 30 seconds"
       end
+    rescue
+      e ->
+        handle_command_retry(command_name, module, guild_id, display_name, retries, "error: #{inspect(e)}")
     catch
       :exit, {:timeout, _} ->
         handle_command_retry(command_name, module, guild_id, display_name, retries, "timeout")
       :exit, reason ->
         handle_command_retry(command_name, module, guild_id, display_name, retries, "exit: #{inspect(reason)}")
-    rescue
-      e ->
-        handle_command_retry(command_name, module, guild_id, display_name, retries, "error: #{inspect(e)}")
     end
   end
 

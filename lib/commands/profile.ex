@@ -54,7 +54,7 @@ defmodule Tft_tracker.Commands.Profile do
   end
 
   # Show selection menu when user has multiple summoners
-  defp show_summoner_selection_menu(interaction, user_summoners, guild_id) do
+  defp show_summoner_selection_menu(interaction, user_summoners, _guild_id) do
     # Create select menu options for each summoner
     options = Enum.map(user_summoners, fn puuid ->
       game_name = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_name, puuid})

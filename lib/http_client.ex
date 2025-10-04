@@ -18,7 +18,6 @@ defmodule Tft_tracker.HttpClient do
 
   # Helper function to make API requests with rate limiting and retry logic
   defp make_api_request(req, url, options \\ []) do
-    alias Tft_tracker.Logging.StructuredLogger
     alias Tft_tracker.Monitoring.MetricsCollector
 
     bucket_key = "#{@rate_limit_bucket}:#{:erlang.phash2(req.options.base_url)}"
