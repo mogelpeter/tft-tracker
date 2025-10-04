@@ -251,7 +251,7 @@ defmodule Tft_tracker.RedisWorker do
     {:reply, result, state}
   end
 
-  @spec register_summoner(pid(), String.t(), Platforms.t(), String.t(), String.t(), String.t(), String.t(), integer(), String.t()) :: :ok | :error
+  @spec register_summoner(pid(), String.t(), Platforms.t(), String.t(), String.t(), String.t(), String.t(), integer(), String.t()) :: :ok | {:error, String.t()}
   defp register_summoner(redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id) do
     Logger.debug("Registering summoner #{puuid} with associated guild_id #{guild_id} and platform #{platform} ...")
 
@@ -826,8 +826,12 @@ defmodule Tft_tracker.RedisWorker do
               # Clean up the test key
               Redix.command(redix_pid, ["DEL", test_key], timeout: @redis_timeout)
               :ok
-            {:error, %Redix.Error{message: message}} when message =~ "READONLY" ->
-              {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
+            {:error, %Redix.Error{message: message}} ->
+              if String.contains?(message, "READONLY") do
+                {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
+              else
+                {:error, "Redis write test failed: #{inspect(message)}"}
+              end
             {:error, reason} ->
               {:error, "Redis write test failed: #{inspect(reason)}"}
           end
