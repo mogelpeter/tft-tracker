@@ -113,7 +113,7 @@ defmodule Tft_tracker.Logging.StructuredLogger do
   end
 
   @doc """
-  Log errors with full context and stack trace.
+  Log errors with full context and stack trace, also sends to webhook if critical.
   """
   @spec log_error(String.t(), any(), context(), keyword()) :: :ok
   def log_error(message, error, context \\ %{}, metadata \\ []) do
@@ -123,6 +123,43 @@ defmodule Tft_tracker.Logging.StructuredLogger do
     ] ++ metadata
 
     log(:error, message, context, enhanced_metadata)
+
+    # Send critical errors to webhook
+    if critical_error?(error, metadata) do
+      webhook_metadata = build_webhook_metadata(context, enhanced_metadata)
+      Task.start(fn ->
+        Tft_tracker.Logging.WebhookLogger.send_error(message, webhook_metadata)
+      end)
+    end
+  end
+
+  @doc """
+  Log critical system events that should always be sent to webhook.
+  """
+  @spec log_critical(String.t(), context(), keyword()) :: :ok
+  def log_critical(message, context \\ %{}, metadata \\ []) do
+    log(:error, message, context, metadata)
+
+    webhook_metadata = build_webhook_metadata(context, metadata)
+    Task.start(fn ->
+      Tft_tracker.Logging.WebhookLogger.send_error(message, webhook_metadata)
+    end)
+  end
+
+  @doc """
+  Log warnings that might need webhook notification.
+  """
+  @spec log_warning_with_webhook(String.t(), context(), keyword()) :: :ok
+  def log_warning_with_webhook(message, context \\ %{}, metadata \\ []) do
+    log(:warning, message, context, metadata)
+
+    # Send important warnings to webhook
+    if important_warning?(metadata) do
+      webhook_metadata = build_webhook_metadata(context, metadata)
+      Task.start(fn ->
+        Tft_tracker.Logging.WebhookLogger.send_warning(message, webhook_metadata)
+      end)
+    end
   end
 
   @doc """
@@ -206,5 +243,45 @@ defmodule Tft_tracker.Logging.StructuredLogger do
   defp generate_request_id() do
     :crypto.strong_rand_bytes(8)
     |> Base.encode16(case: :lower)
+  end
+
+  # Webhook integration helpers
+
+  defp critical_error?(error, metadata) do
+    error_types = [
+      :timeout,
+      :connection_failed,
+      :redis_error,
+      :database_error
+    ]
+
+    error_type = error.__struct__ || Keyword.get(metadata, :error_type, :unknown)
+
+    error_type in error_types or
+    Keyword.get(metadata, :critical, false) or
+    Keyword.get(metadata, :operation) in ["SUMMONER_UNREGISTER", "BULK_DELETE"]
+  end
+
+  defp important_warning?(metadata) do
+    Keyword.get(metadata, :webhook_notify, false) or
+    Keyword.get(metadata, :operation) in ["PROTECTION_ALERT", "RATE_LIMIT"] or
+    Keyword.get(metadata, :duration_ms, 0) > 30_000
+  end
+
+  defp build_webhook_metadata(context, metadata) do
+    %{
+      module: Map.get(context, :module),
+      function: Map.get(context, :function),
+      puuid: Map.get(context, :puuid),
+      game_id: Map.get(context, :game_id),
+      guild_id: Map.get(context, :guild_id),
+      user_id: Map.get(context, :user_id),
+      operation: Keyword.get(metadata, :operation),
+      error_type: Keyword.get(metadata, :error_type),
+      duration_ms: Keyword.get(metadata, :duration_ms),
+      timestamp: DateTime.utc_now() |> DateTime.to_iso8601()
+    }
+    |> Enum.reject(fn {_k, v} -> is_nil(v) end)
+    |> Map.new()
   end
 end

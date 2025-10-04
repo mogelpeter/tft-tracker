@@ -25,6 +25,16 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   @impl true
+  def handle_call({:ping}, _from, state) do
+    result = case Redix.command(state.redix_pid, ["PING"], timeout: @redis_timeout) do
+      {:ok, "PONG"} -> :pong
+      {:error, reason} -> {:error, reason}
+      _ -> {:error, :unexpected_response}
+    end
+    {:reply, result, state}
+  end
+
+  @impl true
   def handle_call({:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id}, _from, state) do
     result = register_summoner(state.redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id)
     {:reply, result, state}
@@ -32,8 +42,23 @@ defmodule Tft_tracker.RedisWorker do
 
   @impl true
   def handle_call({:unregister_summoner, puuid, platform, guild_id}, _from, state) do
-    result = unregister_summoner(state.redix_pid, puuid, platform, guild_id)
-    {:reply, result, state}
+    # Get the owner for protection validation
+    owner_id = get_summoner_owner(state.redix_pid, puuid, guild_id)
+
+    case Tft_tracker.Database.Protection.validate_summoner_unregistration(
+      puuid,
+      to_string(platform),
+      guild_id,
+      owner_id || "unknown"
+    ) do
+      :ok ->
+        result = unregister_summoner(state.redix_pid, puuid, platform, guild_id)
+        {:reply, result, state}
+
+      {:error, reason} ->
+        Logger.warning("Database protection blocked summoner unregistration: #{reason}")
+        {:reply, {:error, "Operation blocked by protection system: #{reason}"}, state}
+    end
   end
 
   @impl true
@@ -228,6 +253,13 @@ defmodule Tft_tracker.RedisWorker do
   defp unregister_summoner(redix_pid, puuid, platform, guild_id) do
     Logger.debug("Unregistering summoner #{puuid} with associated guild_id #{guild_id} and platform #{platform} ...")
 
+    metadata = %{
+      puuid: puuid,
+      platform: platform,
+      guild_id: guild_id,
+      operation: "SUMMONER_UNREGISTER"
+    }
+
     try do
       # Read the owner before deleting data
       owner_id = Redix.command!(redix_pid, ["GET", "guild:#{guild_id}:summoner:#{puuid}:owner"], timeout: @redis_timeout)
@@ -253,14 +285,20 @@ defmodule Tft_tracker.RedisWorker do
             Logger.info("Stopping worker processes for #{puuid}")
             GenServer.call(Tft_tracker.SummonersManager, {:stop_summoner, puuid})
           end
+
+          # Log successful operation
+          Tft_tracker.Database.Protection.log_database_success("SUMMONER_UNREGISTER", metadata)
           :ok
+
         {:error, e} ->
-          Logger.error("Redis error during summoner unregistration: #{inspect(e)}")
+          # Log database error
+          Tft_tracker.Database.Protection.log_database_error("SUMMONER_UNREGISTER", e, metadata)
           :error
       end
     rescue
-      e -> 
-        Logger.error("Exception during Redis operation: #{inspect(e)}")
+      e ->
+        # Log exception
+        Tft_tracker.Database.Protection.log_database_error("SUMMONER_UNREGISTER", e, metadata)
         :error
     end
   end

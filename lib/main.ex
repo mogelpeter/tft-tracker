@@ -35,14 +35,40 @@ defmodule Tft_tracker.Main do
     # Start the Supervisor
     result = Supervisor.start_link(children, options)
     
-    # Delay logging notification
+    # Initialize database protection and send startup notifications
     spawn(fn ->
       Process.sleep(5000)
-      Logger.info("TFT Tracker application started successfully")
-      Logger.notice("System ready to track summoners")
-      
-      # Heartbeat every 30 minutes
-      :timer.apply_interval(1_800_000, Logger, :info, ["System heartbeat - Application is running normally"])
+
+      # Initialize database protection system
+      case Tft_tracker.Database.Initialization.initialize() do
+        :ok ->
+          Logger.info("TFT Tracker application started successfully")
+          Logger.notice("System ready to track summoners")
+
+          # Test webhook functionality
+          Tft_tracker.Database.Initialization.test_webhook()
+
+        {:error, reason} ->
+          Logger.error("Failed to initialize database protection: #{reason}")
+          # Still allow the application to start, but with warnings
+      end
+
+      # Heartbeat every 30 minutes with webhook notification
+      :timer.apply_interval(1_800_000, fn ->
+        Logger.info("System heartbeat - Application is running normally")
+
+        # Send heartbeat to webhook every 6 hours (every 12th interval)
+        if rem(:erlang.system_time(:second), 21_600) < 1800 do
+          Tft_tracker.Logging.WebhookLogger.send_info(
+            "💓 System heartbeat - TFT Tracker is running normally",
+            %{
+              uptime_seconds: :erlang.system_time(:second),
+              node: node(),
+              memory_mb: :erlang.memory(:total) |> div(1024 * 1024)
+            }
+          )
+        end
+      end)
     end)
     
     result
