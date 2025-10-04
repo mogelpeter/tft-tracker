@@ -139,23 +139,24 @@ defmodule Tft_tracker.Commands.Track do
   def create_error_embed(reason) do
     # Provide specific error messages based on the error type
     {title, description} = case reason do
-      reason when is_binary(reason) and reason =~ "read-only" ->
-        {"🔒 Database Read-Only Error",
-         """
-         **The database is currently in read-only mode.**
-
-         This typically means the Redis instance is configured as a replica rather than the master server.
-
-         **For administrators:**
-         • Check that `REDIS_HOST` points to the master Redis instance
-         • Verify Redis configuration allows write operations
-         • Contact your system administrator if this persists
-
-         **Error details:** #{reason}
-         """}
-
       reason when is_binary(reason) ->
-        {"❌ Tracking Error", reason}
+        if String.contains?(reason, "read-only") do
+          {"🔒 Database Read-Only Error",
+           """
+           **The database is currently in read-only mode.**
+
+           This typically means the Redis instance is configured as a replica rather than the master server.
+
+           **For administrators:**
+           • Check that `REDIS_HOST` points to the master Redis instance
+           • Verify Redis configuration allows write operations
+           • Contact your system administrator if this persists
+
+           **Error details:** #{reason}
+           """}
+        else
+          {"❌ Tracking Error", reason}
+        end
 
       _ ->
         {"❌ Tracking Error", "An unexpected error occurred: #{inspect(reason)}"}
