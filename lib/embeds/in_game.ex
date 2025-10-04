@@ -44,22 +44,32 @@ defmodule Tft_tracker.Embeds.InGame do
       "#{EmbedConstants.lolchess_profile_url()}/#{platform_str}/#{base_name}/#{set_number_short}"
     end
     
-    # Create description with rank info if available
+    # Create enhanced description with better formatting
     description = if rank_data do
       rank_tier = rank_data["tier"] || "UNRANKED"
       rank_emoji = EmbedConstants.rank_emoji(rank_tier)
       rank_division = rank_data["rank"] || ""
       lp = rank_data["leaguePoints"] || 0
-      wins = rank_data["wins"] || 0 
+      wins = rank_data["wins"] || 0
       losses = rank_data["losses"] || 0
-      
+
       # Calculate win rate
       total_games = wins + losses
       win_rate = if total_games > 0, do: (wins / total_games * 100) |> Float.round(1), else: 0.0
-      
-      "**Rank:** #{rank_emoji} #{rank_tier} #{rank_division} (#{lp} LP)\n**Stats:** W/L: #{wins}/#{losses} (#{win_rate}% WR)"
+
+      """
+      🏆 **#{rank_emoji} #{rank_tier} #{rank_division}** • **#{lp} LP**
+
+      📊 **W/L:** #{wins}/#{losses} • **#{win_rate}% WR** • **#{total_games} games**
+
+      *This bot is an updated version of [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by SailorSnoW*
+      """
     else
-      "**Rank:** #{EmbedConstants.rank_emoji("UNRANKED")} Unranked"
+      """
+      🏆 **#{EmbedConstants.rank_emoji("UNRANKED")} Unranked**
+
+      *This bot is an updated version of [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by SailorSnoW*
+      """
     end
     
     %Nostrum.Struct.Embed{}
@@ -68,7 +78,7 @@ defmodule Tft_tracker.Embeds.InGame do
     |> put_thumbnail("#{EmbedConstants.profile_icon_url()}#{icon_id}.png")
     |> put_description(description)
     |> put_timestamp(timestamp)
-    |> put_footer("TFT Tracker", footer_icon)
+    |> put_footer("TFT Tracker • Based on TFT-LP-Tracker by SailorSnoW", footer_icon)
     |> put_color(16711680) # Bright red for "LIVE"
   end
   

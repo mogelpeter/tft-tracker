@@ -232,11 +232,22 @@ defmodule Tft_tracker.RedisWorker do
         ["SET", "summoner:#{puuid}:id", summoner_id],
         ["SET", "summoner:#{puuid}:icon_id", icon_id],
         ["SET", "guild:#{guild_id}:summoner:#{puuid}:owner", user_id], # Store the owner
-        ["SADD", "guild:#{guild_id}:user:#{user_id}:summoners", puuid], # Store summoners per user in guild
+        ["SADD", "guild:#{guild_id}:user:#{user_id}:summoners", "#{puuid}"], # Store summoners per user in guild
         ["SADD", "summoners", "#{puuid}"],
         ], timeout: @redis_timeout) do
-        {:ok, _} ->
-          Logger.debug("Successfuly added guild_id #{guild_id} for summoner #{puuid} with platform #{platform} and owner #{user_id}")
+        {:ok, results} ->
+          Logger.debug("Successfully added guild_id #{guild_id} for summoner #{puuid} with platform #{platform} and owner #{user_id}")
+
+          # Verify the summoner was added to the global set
+          case Redix.command(redix_pid, ["SISMEMBER", "summoners", "#{puuid}"], timeout: @redis_timeout) do
+            {:ok, 1} ->
+              Logger.info("Successfully registered summoner #{puuid} - verified in global summoners set")
+            {:ok, 0} ->
+              Logger.error("Failed to add summoner #{puuid} to global summoners set")
+            {:error, reason} ->
+              Logger.error("Error verifying summoner registration: #{inspect(reason)}")
+          end
+
           :ok
         {:error, e} ->
           Logger.error("Redis error during summoner registration: #{inspect(e)}")
@@ -267,7 +278,7 @@ defmodule Tft_tracker.RedisWorker do
       case Redix.pipeline(redix_pid, [
         ["SREM", "summoner:#{puuid}:guilds", "#{guild_id}"],
         ["DEL", "guild:#{guild_id}:summoner:#{puuid}:owner"], # Delete owner connection
-        ["SREM", "guild:#{guild_id}:user:#{owner_id}:summoners", puuid], # Remove from user's list
+        ["SREM", "guild:#{guild_id}:user:#{owner_id}:summoners", "#{puuid}"], # Remove from user's list
         ], timeout: @redis_timeout) do
         {:ok, _} ->
           Logger.info("Successfuly removed guild_id #{guild_id} for summoner #{puuid}")
@@ -309,11 +320,25 @@ defmodule Tft_tracker.RedisWorker do
     try do
       result = Redix.command!(redix_pid, ["SMEMBERS", "summoners"], timeout: @redis_timeout)
       Logger.info("Redis returned #{length(result)} tracked summoners")
+
       if length(result) > 0 do
         Logger.debug("Tracked summoners from Redis: #{inspect(result)}")
       else
-        Logger.info("No tracked summoners found in Redis")
+        Logger.info("No tracked summoners found in Redis - this might indicate a database connectivity issue or no summoners registered yet")
+
+        # Additional debugging to check Redis connectivity and state
+        ping_result = Redix.command!(redix_pid, ["PING"], timeout: @redis_timeout)
+        Logger.debug("Redis connectivity check: #{ping_result}")
+
+        # Check if there are any keys at all
+        all_keys = Redix.command!(redix_pid, ["KEYS", "*"], timeout: @redis_timeout)
+        Logger.debug("Total Redis keys found: #{length(all_keys)}")
+
+        if length(all_keys) > 0 do
+          Logger.debug("Sample Redis keys: #{inspect(Enum.take(all_keys, 5))}")
+        end
       end
+
       result
     rescue
       e ->

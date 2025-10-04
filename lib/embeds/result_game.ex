@@ -91,7 +91,7 @@ defmodule Tft_tracker.Embeds.ResultGame do
     # Add footer and timestamp
     embed
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_footer("TFT Set #{game_result_data.set_number}", footer_icon)
+    |> put_footer("TFT Tracker • Based on TFT-LP-Tracker by SailorSnoW", footer_icon)
     |> put_color(get_result_color(game_result_data.placement))
   end
 
@@ -130,15 +130,22 @@ defmodule Tft_tracker.Embeds.ResultGame do
 
   @spec get_result_description(String.t(), Placement.t(), Queues.t()) :: String.t()
   def get_result_description(game_name, placement, queue_id) do
-    if Placement.is_winner?(placement) do
+    base_description = if Placement.is_winner?(placement) do
       if placement == 1 do
-        "**#{game_name}** finished the game in #{get_result_title(placement, queue_id)}! Well played!"
+        "**#{game_name}** finished the game in #{get_result_title(placement, queue_id)}! 🎉 Well played!"
       else
-        "**#{game_name}** finished the game in #{get_result_title(placement, queue_id)}! Good job!"
+        "**#{game_name}** finished the game in #{get_result_title(placement, queue_id)}! 🎊 Good job!"
       end
     else
       "**#{game_name}** finished the game in #{get_result_title(placement, queue_id)}."
     end
+
+    # Add attribution
+    """
+    #{base_description}
+
+    *This bot is an updated version of [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by SailorSnoW*
+    """
   end
 
   @spec get_result_color(Placement.t()) :: integer()

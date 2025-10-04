@@ -108,7 +108,7 @@ defmodule Tft_tracker.Commands.Trackedlist do
     %Nostrum.Struct.Embed{}
     |> put_title("TFT Tracking Overview")
     |> put_description(description)
-    |> put_footer("TFT Tracker • #{length(tracked_summoners)} Summoners • #{unique_users} Users", DiscordHelpers.get_bot_avatar_url())
+    |> put_footer("TFT Tracker • Based on TFT-LP-Tracker by SailorSnoW • #{length(tracked_summoners)} Summoners • #{unique_users} Users", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
     |> put_color(DiscordHelpers.info_color())
   end

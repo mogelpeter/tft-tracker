@@ -301,6 +301,6 @@ end
     |> put_field("Status", "Results processing failed", true)
     |> put_color(12336438)  # Orange color to indicate incomplete information
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_footer("TFT Tracker", footer_icon)
+    |> put_footer("TFT Tracker • Based on TFT-LP-Tracker by SailorSnoW", footer_icon)
   end
 end
