@@ -251,7 +251,6 @@ defmodule Tft_tracker.RedisWorker do
     {:reply, result, state}
   end
 
-  @spec register_summoner(pid(), String.t(), Platforms.t(), String.t(), String.t(), String.t(), String.t(), integer(), String.t()) :: :ok | {:error, String.t()}
   defp register_summoner(redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id) do
     Logger.debug("Registering summoner #{puuid} with associated guild_id #{guild_id} and platform #{platform} ...")
 
@@ -295,7 +294,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec unregister_summoner(pid(), String.t(), Platforms.t(), String.t()) :: :ok | :error
   defp unregister_summoner(redix_pid, puuid, platform, guild_id) do
     Logger.debug("Unregistering summoner #{puuid} with associated guild_id #{guild_id} and platform #{platform} ...")
 
@@ -349,7 +347,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_tracked_summoners(pid()) :: list()
   defp get_tracked_summoners(redix_pid) do
     Logger.info("Fetching all stored tracked summoners from Redis...")
     try do
@@ -386,7 +383,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_user_tracked_summoners(pid(), String.t(), String.t()) :: list()
   defp get_user_tracked_summoners(redix_pid, user_id, guild_id) do
     Logger.debug("Fetching tracked summoners for user #{user_id} in guild #{guild_id}...")
     try do
@@ -398,7 +394,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_summoner_owner(pid(), String.t(), String.t()) :: String.t() | nil
   defp get_summoner_owner(redix_pid, puuid, guild_id) do
     Logger.debug("Fetching owner for summoner #{puuid} in guild #{guild_id}...")
     try do
@@ -410,7 +405,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_summoner_platform(pid(), String.t()) :: Redix.Protocol.redis_value()
   defp get_summoner_platform(redix_pid, puuid) do
     Logger.debug("Fetching cached summoner platform for #{puuid}... ")
     try do
@@ -422,7 +416,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec set_guild_channel(pid(), String.t(), String.t()) :: Redix.Protocol.redis_value() | {:error, String.t()}
   defp set_guild_channel(redix_pid, guild_id, channel_id) do
     Logger.debug("Writing channel ID #{channel_id} for guild ID #{guild_id}...")
     try do
@@ -442,7 +435,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_guild_channel(pid(), String.t()) :: Redix.Protocol.redis_value()
   defp get_guild_channel(redix_pid, guild_id) do
     Logger.debug("Fetching channel ID for guild ID #{guild_id}...")
     try do
@@ -454,7 +446,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_guild_ids_channels(pid(), list()) :: Redix.Protocol.redis_value()
   defp get_guild_ids_channels(redix_pid, guild_ids) do
     Logger.debug("Fetching channels IDs for #{length(guild_ids)} guilds...")
     try do
@@ -467,7 +458,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_summoner_guilds(pid(), String.t()) :: Redix.Protocol.redis_value()
   defp get_summoner_guilds(redix_pid, puuid) do
     Logger.debug("Fetching guilds IDs for summoner #{puuid}...")
     try do
@@ -479,7 +469,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec set_summoner_nametag(pid(), String.t(), String.t(), String.t()) :: Redix.Protocol.redis_value()
   defp set_summoner_nametag(redix_pid, puuid, game_name, tag_line) do
     Logger.debug("Writing name #{game_name} and tag #{tag_line} for summoner #{puuid}...")
     try do
@@ -494,7 +483,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_summoner_nametag(pid(), String.t()) :: {String.t(), String.t()}
   defp get_summoner_nametag(redix_pid, puuid) do
     Logger.debug("Fetching cached name and tag for summoner #{puuid}...")
     try do
@@ -510,7 +498,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec set_summoner_icon_id(pid(), String.t(), integer()) :: Redix.Protocol.redis_value()
   defp set_summoner_icon_id(redix_pid, puuid, icon_id) do
     Logger.debug("Writing icon_id #{icon_id} for summoner #{puuid}...")
     try do
@@ -522,7 +509,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_summoner_icon_id(pid(), String.t()) :: String.t() | nil
   defp get_summoner_icon_id(redix_pid, puuid) do
     Logger.debug("Fetching icon_id for summoner #{puuid}...")
     try do
@@ -534,7 +520,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec set_summoner_id(pid(), String.t(), String.t()) :: Redix.Protocol.redis_value()
   defp set_summoner_id(redix_pid, puuid, summoner_id) do
     Logger.debug("Writing summoner_id #{summoner_id} for summoner #{puuid}...")
     try do
@@ -546,7 +531,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec get_summoner_id(pid(), String.t()) :: String.t()
   defp get_summoner_id(redix_pid, puuid) do
     Logger.debug("Fetching summoner_id for summoner #{puuid}...")
     try do
@@ -558,7 +542,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
   
-  @spec set_summoner_rank(pid(), String.t(), map()) :: Redix.Protocol.redis_value()
   defp set_summoner_rank(redix_pid, puuid, rank_data) do
     Logger.debug("Setting rank data for summoner #{puuid}...")
     try do
@@ -572,7 +555,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
   
-  @spec get_summoner_rank(pid(), String.t()) :: map() | nil
   defp get_summoner_rank(redix_pid, puuid) do
     Logger.debug("Fetching rank data for summoner #{puuid}...")
     try do
@@ -591,7 +573,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
 
-  @spec set_summoner_pregame_rank(pid(), String.t(), String.t(), map()) :: Redix.Protocol.redis_value()
   defp set_summoner_pregame_rank(redix_pid, puuid, game_id, rank_data) do
     Logger.debug("Storing pre-game rank data for summoner #{puuid}, game #{game_id}")
     try do
@@ -608,7 +589,6 @@ defmodule Tft_tracker.RedisWorker do
     end
   end
   
-  @spec get_summoner_pregame_rank(pid(), String.t(), String.t()) :: map() | nil
   defp get_summoner_pregame_rank(redix_pid, puuid, game_id) do
     Logger.debug("Fetching pre-game rank data for summoner #{puuid}, game #{game_id}")
     try do
@@ -629,7 +609,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Store message IDs for a game's in-game embed for later editing
-  @spec store_game_message_ids(pid(), String.t(), String.t(), list()) :: :ok | :error
   defp store_game_message_ids(redix_pid, puuid, game_id, message_ids) do
     Logger.debug("Storing #{length(message_ids)} message IDs for game #{game_id} of summoner #{puuid}: #{inspect(message_ids)}")
     try do
@@ -653,7 +632,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Get message IDs for a game's in-game embed
-  @spec get_game_message_ids(pid(), String.t(), String.t()) :: list()
   defp get_game_message_ids(redix_pid, puuid, game_id) do
     key = "game:#{puuid}:#{game_id}:messages"
     Logger.debug("Fetching message IDs for game #{game_id} of summoner #{puuid} (key: #{key})")
@@ -681,7 +659,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Delete message IDs after game ends
-  @spec delete_game_message_ids(pid(), String.t(), String.t()) :: Redix.Protocol.redis_value()
   defp delete_game_message_ids(redix_pid, puuid, game_id) do
     Logger.debug("Deleting message IDs for game #{game_id} of summoner #{puuid}")
     try do
@@ -694,7 +671,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Get summoner name
-  @spec get_summoner_name(pid(), String.t()) :: String.t() | nil
   defp get_summoner_name(redix_pid, puuid) do
     Logger.debug("Fetching summoner name for #{puuid}")
     try do
@@ -707,7 +683,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Get summoner tag
-  @spec get_summoner_tag(pid(), String.t()) :: String.t() | nil
   defp get_summoner_tag(redix_pid, puuid) do
     Logger.debug("Fetching summoner tag for #{puuid}")
     try do
@@ -720,7 +695,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Add bot admin
-  @spec add_bot_admin(pid(), String.t()) :: :ok | {:error, String.t()}
   defp add_bot_admin(redix_pid, user_id) do
     Logger.debug("Adding bot admin: #{user_id}")
     try do
@@ -734,7 +708,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Remove bot admin
-  @spec remove_bot_admin(pid(), String.t()) :: :ok | {:error, String.t()}
   defp remove_bot_admin(redix_pid, user_id) do
     Logger.debug("Removing bot admin: #{user_id}")
     try do
@@ -748,7 +721,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Check if user is bot admin
-  @spec is_bot_admin(pid(), String.t()) :: boolean()
   defp is_bot_admin(redix_pid, user_id) do
     Logger.debug("Checking if #{user_id} is bot admin")
     try do
@@ -765,7 +737,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Get all bot admins
-  @spec get_bot_admins(pid()) :: list()
   defp get_bot_admins(redix_pid) do
     Logger.debug("Fetching all bot admins")
     try do
@@ -781,7 +752,6 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   # Get detailed summoner information for a user (for autocomplete)
-  @spec get_user_summoner_details(pid(), String.t(), String.t()) :: list()
   defp get_user_summoner_details(redix_pid, user_id, guild_id) do
     Logger.debug("Fetching summoner details for user #{user_id} in guild #{guild_id}")
     try do
