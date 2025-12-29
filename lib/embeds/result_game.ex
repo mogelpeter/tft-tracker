@@ -100,7 +100,6 @@ defmodule Tft_tracker.Embeds.ResultGame do
     EmbedConstants.get_lolchess_platform(platform)
   end
 
-  @spec get_result_title(Placement.t(), Queues.t()) :: String.t()
   defp get_result_title(placement, queue_id) do
     if queue_id == 1160 do
       # Double Up results format

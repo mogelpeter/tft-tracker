@@ -22,7 +22,7 @@ defmodule Tft_tracker.SummonerResultWorker do
   def init(init_args) do
     Logger.info("Initializing Result Worker for Summoner #{init_args[:summoner_puuid]}... ")
 
-    # Wir speichern ursprüngliche Rangdaten für den Vergleich
+    # Store original rank data for comparison
     summoner_id = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_id, init_args[:summoner_puuid]})
     platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, init_args[:summoner_puuid]})
     queue_id = init_args[:queue_id]
@@ -112,7 +112,6 @@ defmodule Tft_tracker.SummonerResultWorker do
     end
   end
 
-  @spec fetch_game_results(String.t(), String.t(), String.t(), String.t(), String.t(), map(), integer() | nil) :: :not_found | nil
 defp fetch_game_results(game_id, platform, puuid, _summoner_id, icon_id, pregame_rank, queue_id) do
   Logger.debug("Fetching results for game #{game_id}... ")
   case HttpClient.get_match_result(game_id, String.to_atom(platform)) do
@@ -145,13 +144,13 @@ defp fetch_game_results(game_id, platform, puuid, _summoner_id, icon_id, pregame
         {nil, nil} ->
           {0, game_results}
         {nil, current} ->
-          # Wir haben jetzt Rangdaten, hatten aber keine zuvor
+          # We have rank data now but didn't have it before
           {current["leaguePoints"], GameResults.update_with_rank_info(game_results, current, current["leaguePoints"])}
         {_original, nil} ->
-          # Wir hatten Rangdaten, haben aber jetzt keine - Fixed unused variable warning by adding underscore
+          # We had rank data before but don't have it now - Fixed unused variable warning by adding underscore
           {0, game_results}
         {original, current} ->
-          # Beide Rangdaten vorhanden, LP-Änderung berechnen
+          # Both rank data available, calculate LP change
           lp_diff = calculate_lp_diff(original, current, game_results.placement)
           
           {lp_diff, GameResults.update_with_rank_info(game_results, current, lp_diff)}
@@ -206,13 +205,13 @@ defp fetch_game_results(game_id, platform, puuid, _summoner_id, icon_id, pregame
   end
 end
   
-  # Verbesserte LP-Differenzberechnung
+  # Improved LP difference calculation
   defp calculate_lp_diff(original, current, placement) do
-    # Wenn Tier und Division gleich sind, einfache Subtraktion
+    # If tier and division are the same, simple subtraction
     if original["tier"] == current["tier"] && original["rank"] == current["rank"] do
       current["leaguePoints"] - original["leaguePoints"]
     else
-      # Bei Auf- oder Abstieg zwischen Divisionen
+      # For promotion or demotion between divisions
       tier_values = %{
         "IRON" => 1, "BRONZE" => 2, "SILVER" => 3, "GOLD" => 4,
         "PLATINUM" => 5, "EMERALD" => 6, "DIAMOND" => 7, "MASTER" => 8, "GRANDMASTER" => 9, "CHALLENGER" => 10
@@ -224,37 +223,37 @@ end
       
       original_rank_value = rank_values[original["rank"]] || 0
       current_rank_value = rank_values[current["rank"]] || 0
-      
-      # Vergleiche die Gesamtwertung (Tier + Division)
+
+      # Compare overall rating (Tier + Division)
       original_total = original_tier_value * 10 + original_rank_value
       current_total = current_tier_value * 10 + current_rank_value
-      
+
       cond do
-        # Aufstieg (z.B. Gold IV -> Gold III oder Gold I -> Platinum IV)
+        # Promotion (e.g. Gold IV -> Gold III or Gold I -> Platinum IV)
         current_total > original_total ->
-          # Bei einem Aufstieg ist es wahrscheinlich ein gutes Ergebnis
-          # Die genaue LP-Änderung ist schwer zu berechnen, da die Systeme unterschiedlich sind
-          # Bei einem Sieg (Top 4) ist es wahrscheinlich ein Aufstieg mit positiven LP
+          # For a promotion it's likely a good result
+          # The exact LP change is hard to calculate since the systems differ
+          # For a win (Top 4) it's likely a promotion with positive LP
           if placement <= 4 do
-            # Schätzung: bei Top 4 +20 LP für normale Ränge
+            # Estimate: for Top 4 +20 LP for normal ranks
             20
           else
-            # Unwahrscheinlich, aber möglich: Aufstieg trotz schlechter Platzierung
+            # Unlikely but possible: promotion despite bad placement
             10
           end
-          
-        # Abstieg (z.B. Gold III -> Gold IV oder Platinum IV -> Gold I)
+
+        # Demotion (e.g. Gold III -> Gold IV or Platinum IV -> Gold I)
         current_total < original_total ->
-          # Bei einem Abstieg ist es wahrscheinlich ein schlechtes Ergebnis
+          # For a demotion it's likely a bad result
           if placement > 4 do
-            # Schätzung: bei Bottom 4 -20 LP
+            # Estimate: for Bottom 4 -20 LP
             -20
           else
-            # Unwahrscheinlich: Abstieg trotz guter Platzierung
+            # Unlikely: demotion despite good placement
             -10
           end
-          
-        # Gleich geblieben (sollte nicht vorkommen, da wir bereits überprüft haben, dass sie unterschiedlich sind)
+
+        # Stayed the same (shouldn't happen since we already checked they're different)
         true ->
           current["leaguePoints"] - original["leaguePoints"]
       end

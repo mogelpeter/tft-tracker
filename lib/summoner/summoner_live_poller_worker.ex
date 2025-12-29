@@ -42,7 +42,7 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
   def handle_info(:poll, state) do
     now = :os.system_time(:millisecond)
     
-    # Aktualisiere Zustandsinformationen
+    # Update state information
     new_state = state
       |> Map.put(:last_poll_time, now)
       |> Map.update(:poll_count, 1, &(&1 + 1))
@@ -53,12 +53,12 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
     
     case result do
       :stop_worker ->
-        # Summoner existiert nicht mehr, Worker beenden ohne neuen zu starten
+        # Summoner no longer exists, stop worker without restarting
         Logger.info("Stopping live poller for #{state.summoner_puuid} - Summoner no longer exists")
         {:stop, :normal, new_state}
       :not_in_game ->
         Logger.debug("Summoner #{state.summoner_puuid} is not in game, sending signal to worker")
-        # Prüfen, ob der Worker-Prozess noch lebt
+        # Check if the worker process is still alive
         if Process.alive?(state.worker_pid) do
           send(state.worker_pid, {:live_response, %LiveGameData{puuid: state.summoner_puuid}})
         else
@@ -72,7 +72,7 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
         # Ensure we deal with a compatible queue mode else we just ignore it
         if Queues.is_ranked_queue?(data.queue_id) do
           Logger.debug("Sending new live game data to worker for summoner #{state.summoner_puuid}, game_id: #{data.game_id}, queue: #{data.queue_id}")
-          # Prüfen, ob der Worker-Prozess noch lebt
+          # Check if the worker process is still alive
           if Process.alive?(state.worker_pid) do
             send(state.worker_pid, {:live_response, data})
           else
@@ -94,11 +94,10 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
     Process.send_after(self(), :poll, 1000)
   end
 
-  @spec poll_live_api(map()) :: map() | :not_in_game | :stop_worker
   defp poll_live_api(state) do
     platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, state.summoner_puuid})
-    
-    # Prüfen, ob die Platform nicht nil ist
+
+    # Check if the platform is not nil
     if platform do
       try do
         Logger.debug("Polling Riot API for summoner #{state.summoner_puuid} on platform #{platform}")
@@ -113,13 +112,12 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
           :not_in_game
       end
     else
-      # Summoner existiert nicht mehr
+      # Summoner no longer exists
       Logger.debug("Summoner #{state.summoner_puuid} platform is nil, stopping worker")
       :stop_worker
     end
   end
 
-  @spec parse_live_response(map(), String.t()) :: LiveGameData.t()
   # Parse the full response body of the Riot TFT-Spectator API into the summoner worker cached data.
   defp parse_live_response(body, puuid) do
     %LiveGameData{

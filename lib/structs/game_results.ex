@@ -85,15 +85,13 @@ alias Tft_tracker.Structs.GameResults
     }
   end
 
-  @spec get_participant_info(map(), String.t()) :: map()
   defp get_participant_info(body, puuid) do
     body["info"]["participants"]
     |> Enum.find(fn participant -> participant["puuid"] == puuid end)
   end
   
-  @spec get_partner_name(map(), String.t(), integer()) :: String.t() | nil
   defp get_partner_name(body, puuid, 1160) do
-    # Verbesserte Double Up Partner-Erkennung
+    # Improved Double Up Partner detection
     require Logger
     
     participants = body["info"]["participants"]

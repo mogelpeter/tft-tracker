@@ -143,7 +143,6 @@ defmodule Tft_tracker.SummonersManager do
     {:reply, result, state}
   end
 
-  @spec start_summoner(String.t(), Supervisor.child_spec()) :: :ok | {:error, String.t()}
   defp start_summoner(puuid, specs) do
     case DynamicSupervisor.start_child(Tft_tracker.SummonersSupervisor, specs) do
       {:ok, child} ->
@@ -163,7 +162,6 @@ defmodule Tft_tracker.SummonersManager do
     end
   end
 
-  @spec start_summoner_worker(pid(), Supervisor.child_spec()) :: :ok | {:error, String.t()}
   defp start_summoner_worker(supervisor_pid, specs) do
     case DynamicSupervisor.start_child(supervisor_pid, specs) do
       {:ok, _child} ->
@@ -175,7 +173,6 @@ defmodule Tft_tracker.SummonersManager do
     end
   end
 
-  @spec stop_summoner(String.t()) :: :ok | {:error, String.t()}
   defp stop_summoner(puuid) do
     supervisor_name = String.to_atom("#{puuid}_supervisor")
 

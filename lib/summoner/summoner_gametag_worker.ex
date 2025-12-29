@@ -29,17 +29,17 @@ defmodule Tft_tracker.SummonerGametagWorker do
   @impl true
   def handle_info(:fetch, state) do
     Logger.notice("Starting a new GameTag fetching for #{state[:summoner_puuid]}.")
-    
-    # Prüfen ob der Summoner noch in der Datenbank ist
+
+    # Check if the summoner still exists in the database
     platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, state[:summoner_puuid]})
-    
+
     if platform do
-      # Normal fortfahren
+      # Continue normally
       fetch_gametag(state[:summoner_puuid])
       schedule_fetch()
       {:noreply, state}
     else
-      # Summoner existiert nicht mehr, Worker beenden
+      # Summoner no longer exists, stop worker
       Logger.info("Stopping gametag worker for #{state[:summoner_puuid]} - Summoner no longer exists")
       {:stop, :normal, state}
     end
