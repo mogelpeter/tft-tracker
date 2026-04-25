@@ -58,13 +58,6 @@ defmodule Tft_tracker.Consumer.Ready do
         Logger.info("Commands up to date in guild #{guild.id}, skipping overwrite")
       end
 
-      Enum.each(@commands, fn {name, module} ->
-        try do
-          Nosedrum.Storage.Dispatcher.add_command(name, module, guild.id)
-        rescue
-          e -> Logger.warning("Failed to register local route for #{name} in #{guild.id}: #{inspect(e)}")
-        end
-      end)
     end)
   end
 
@@ -120,8 +113,25 @@ defmodule Tft_tracker.Consumer.Ready do
         name: name,
         description: module.description(),
         type: 1,
-        options: module.options()
+        options: module.options() |> Enum.map(&normalize_option/1)
       }
     end)
   end
+
+  defp normalize_option(opt) do
+    Map.update!(opt, :type, &option_type_int/1)
+  end
+
+  defp option_type_int(t) when is_integer(t), do: t
+  defp option_type_int(:sub_command), do: 1
+  defp option_type_int(:sub_command_group), do: 2
+  defp option_type_int(:string), do: 3
+  defp option_type_int(:integer), do: 4
+  defp option_type_int(:boolean), do: 5
+  defp option_type_int(:user), do: 6
+  defp option_type_int(:channel), do: 7
+  defp option_type_int(:role), do: 8
+  defp option_type_int(:mentionable), do: 9
+  defp option_type_int(:number), do: 10
+  defp option_type_int(:attachment), do: 11
 end

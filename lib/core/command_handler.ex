@@ -3,7 +3,18 @@ defmodule Tft_tracker.CommandHandler do
   require Logger
 
   alias Tft_tracker.Consumer
-  alias Nosedrum.Storage.Dispatcher
+  alias Tft_tracker.Commands
+
+  @commands %{
+    "track" => Commands.Track,
+    "untrack" => Commands.Untrack,
+    "set_channel" => Commands.SetChannel,
+    "trackedlist" => Commands.Trackedlist,
+    "profile" => Commands.Profile,
+    "link" => Commands.Link,
+    "addadmin" => Commands.Addadmin,
+    "removeadmin" => Commands.Removeadmin
+  }
 
   # Because we're shifting almost all the work of handling commands off to Nosedrum
   # we don't need to do anything more than load our commands, then pass any interaction_create
@@ -30,16 +41,32 @@ defmodule Tft_tracker.CommandHandler do
           end)
         end
 
-        # Continue with normal handling via Nosedrum
-        Dispatcher.handle_interaction(interaction)
+        dispatch_command(interaction)
 
       _ ->
-        # Other interaction types, handle normally
-        Dispatcher.handle_interaction(interaction)
+        dispatch_command(interaction)
     end
   end
 
   def handle_event(_), do: :noop
+
+  defp dispatch_command(interaction) do
+    case interaction.data do
+      %{name: name} when is_binary(name) ->
+        case Map.get(@commands, name) do
+          nil ->
+            Logger.warning("Unknown command: #{name}")
+          module ->
+            result = module.command(interaction)
+            Nostrum.Api.create_interaction_response(interaction, %{
+              type: 4,
+              data: Enum.into(result, %{})
+            })
+        end
+      _ ->
+        :noop
+    end
+  end
 
   # Handle autocomplete requests
   defp handle_autocomplete(interaction) do

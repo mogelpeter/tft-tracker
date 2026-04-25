@@ -157,21 +157,9 @@ defmodule Tft_tracker.Database.Protection do
     Logger.info("Creating operation backup", metadata)
 
     # Store backup in a safe location (could be Redis with long TTL or file system)
-    case store_backup(backup_id, backup_data) do
-      :ok ->
-        WebhookLogger.send_info(
-          "Backup created for #{operation_type} operation",
-          metadata
-        )
-        {:ok, backup_id}
-
-      {:error, reason} ->
-        WebhookLogger.send_error(
-          "Failed to create backup for #{operation_type}: #{reason}",
-          metadata
-        )
-        {:error, reason}
-    end
+    :ok = store_backup(backup_id, backup_data)
+    WebhookLogger.send_info("Backup created for #{operation_type} operation", metadata)
+    {:ok, backup_id}
   end
 
   @doc """

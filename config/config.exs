@@ -6,15 +6,13 @@ config :nostrum,
 config :hammer,
   backend: {Hammer.Backend.ETS, [expiry_ms: 60_000 * 60 * 4, cleanup_interval_ms: 60_000 * 10]}
 
-config :logger, 
-  backends: [:console], # Removed {LoggerFileBackend, :file_log}
+config :logger,
   handle_otp_reports: true,
   handle_sasl_reports: true
 
-config :logger, :console,
+config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
-  metadata: [:module, :summoner, :function, :line],
-  level: :info,
-  colors: [enabled: true]
+  metadata: [:module, :summoner, :function, :line]
 
-# Removed config :logger, :file_log configuration
+config :logger, :default_handler,
+  level: :info
