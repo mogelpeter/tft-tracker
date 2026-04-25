@@ -3,7 +3,6 @@ defmodule Tft_tracker.RedisWorker do
   Lower level module that is reserved to interact with the Redis backend.
   This serve as a bridge between the Redis database and the higher level module of this application.
   """
-  alias Tft_tracker.Types.Platforms
   require Logger
   use GenServer
 
@@ -276,7 +275,7 @@ defmodule Tft_tracker.RedisWorker do
         ["SADD", "guild:#{guild_id}:user:#{user_id}:summoners", "#{puuid}"], # Store summoners per user in guild
         ["SADD", "summoners", "#{puuid}"],
         ], timeout: @redis_timeout) do
-        {:ok, results} ->
+        {:ok, _results} ->
           Logger.debug("Successfully added guild_id #{guild_id} for summoner #{puuid} with platform #{platform} and owner #{user_id}")
 
           # Verify the summoner was added to the global set

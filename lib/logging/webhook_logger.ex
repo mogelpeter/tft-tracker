@@ -4,7 +4,6 @@ defmodule Tft_tracker.Logging.WebhookLogger do
   Used for monitoring database operations, errors, and system events.
   """
   require Logger
-  alias Tft_tracker.HttpClient
 
   @max_message_length 2000
   @retry_attempts 3

@@ -4,7 +4,7 @@ defmodule Tft_tracker.Database.Initialization do
   """
   require Logger
   alias Tft_tracker.Database.Protection
-  alias Tft_tracker.Logging.{StructuredLogger, WebhookLogger}
+  alias Tft_tracker.Logging.WebhookLogger
 
   @doc """
   Initialize database protection and send startup notification.

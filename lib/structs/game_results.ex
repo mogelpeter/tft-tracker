@@ -151,7 +151,7 @@ alias Tft_tracker.Structs.GameResults
   defp get_partner_name(_body, _puuid, _queue_id), do: nil
   
   @spec update_with_rank_info(GameResults.t(), map(), integer()) :: GameResults.t()
-  def update_with_rank_info(game_results, rank_data, lp_change) do
+  def update_with_rank_info(%GameResults{} = game_results, rank_data, lp_change) do
     %GameResults{
       game_results |
       rank_tier: rank_data["tier"],
