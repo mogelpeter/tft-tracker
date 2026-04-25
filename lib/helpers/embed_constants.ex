@@ -8,7 +8,7 @@ defmodule Tft_tracker.Helpers.EmbedConstants do
   @lolchess_profile_url "https://lolchess.gg/profile"
 
   # Current TFT set fallback — overridden at runtime from match data or startup detection
-  @current_set "14"
+  @current_set "16"
 
   # Rank Emojis - Discord custom emoji IDs
   @rank_emojis %{
