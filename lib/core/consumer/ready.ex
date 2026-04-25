@@ -19,39 +19,80 @@ defmodule Tft_tracker.Consumer.Ready do
   @spec handle(map()) :: :ok
   def handle(data) do
     Task.start(fn ->
-      # Wipe global commands — old versions registered globally, causing duplicates
-      # alongside guild-specific commands in every guild.
-      case Api.bulk_overwrite_global_application_commands([]) do
-        {:ok, _} -> Logger.info("Cleared global application commands")
-        {:error, e} -> Logger.warning("Failed to clear global commands: #{inspect(e)}")
-      end
-
-      Enum.each(data.guilds, fn guild ->
-        try do
-          overwrite_and_register_commands(guild.id)
-          Logger.info("Successfully loaded commands for guild #{guild.id}")
-        rescue
-          e ->
-            Logger.error("Failed to load commands for guild #{guild.id}: #{inspect(e)}")
-        end
-      end)
+      setup_global_commands()
+      clear_stale_guild_commands(data.guilds)
     end)
 
     Logger.notice("⚡ Logged in and ready, seeing `#{length(data.guilds)}` guilds.")
     :ok = Api.update_status(:online, "Teamfight Tactics")
   end
 
-  defp overwrite_and_register_commands(guild_id) do
-    command_list = build_command_list()
+  # Register commands globally with Discord (once, not per-guild).
+  # Only overwrites if the command set has changed to avoid rate limits.
+  defp setup_global_commands() do
+    desired = build_command_list()
+    desired_names = desired |> Enum.map(& &1[:name]) |> Enum.sort()
 
-    case Api.bulk_overwrite_guild_application_commands(guild_id, command_list) do
-      {:ok, _} ->
-        Logger.info("Bulk overwrote #{length(command_list)} commands for guild #{guild_id}")
-        register_routes_locally(guild_id)
+    needs_update =
+      case Api.get_global_application_commands() do
+        {:ok, existing} ->
+          existing_names = existing |> Enum.map(& &1.name) |> Enum.sort()
+          existing_names != desired_names
 
-      {:error, error} ->
-        Logger.error("Failed to bulk overwrite commands for guild #{guild_id}: #{inspect(error)}")
+        {:error, e} ->
+          Logger.warning("Could not fetch global commands, will overwrite: #{inspect(e)}")
+          true
+      end
+
+    if needs_update do
+      case Api.bulk_overwrite_global_application_commands(desired) do
+        {:ok, _} ->
+          Logger.info("Registered #{length(desired)} global application commands")
+
+        {:error, e} ->
+          Logger.error("Failed to register global commands: #{inspect(e)}")
+      end
+    else
+      Logger.info("Global commands already up to date, skipping overwrite")
     end
+
+    # Register routing handlers locally in nosedrum (no guild_id = global routing)
+    Enum.each(@commands, fn {name, module} ->
+      try do
+        Nosedrum.Storage.Dispatcher.add_command(name, module)
+      rescue
+        e -> Logger.warning("Failed to register local route for #{name}: #{inspect(e)}")
+      end
+    end)
+  end
+
+  # Remove guild-specific commands from every guild — they cause duplicates
+  # alongside global commands. Only calls Discord when guild commands exist.
+  # 1 second sleep between guilds to stay within rate limits.
+  defp clear_stale_guild_commands(guilds) do
+    Enum.with_index(guilds)
+    |> Enum.each(fn {guild, idx} ->
+      if idx > 0, do: Process.sleep(1000)
+
+      case Api.get_guild_application_commands(guild.id) do
+        {:ok, []} ->
+          :ok
+
+        {:ok, _existing} ->
+          Logger.info("Clearing guild-specific commands for guild #{guild.id}")
+
+          case Api.bulk_overwrite_guild_application_commands(guild.id, []) do
+            {:ok, _} ->
+              Logger.info("Cleared guild commands for guild #{guild.id}")
+
+            {:error, e} ->
+              Logger.warning("Failed to clear guild commands for #{guild.id}: #{inspect(e)}")
+          end
+
+        {:error, e} ->
+          Logger.warning("Could not check guild commands for #{guild.id}: #{inspect(e)}")
+      end
+    end)
   end
 
   defp build_command_list() do
@@ -62,16 +103,6 @@ defmodule Tft_tracker.Consumer.Ready do
         type: 1,
         options: module.options()
       }
-    end)
-  end
-
-  defp register_routes_locally(guild_id) do
-    Enum.each(@commands, fn {name, module} ->
-      try do
-        Nosedrum.Storage.Dispatcher.add_command(name, module, guild_id)
-      rescue
-        e -> Logger.warning("Failed to register local route for #{name}: #{inspect(e)}")
-      end
     end)
   end
 end
