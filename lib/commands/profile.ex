@@ -182,7 +182,7 @@ defmodule Tft_tracker.Commands.Profile do
     %Nostrum.Struct.Embed{}
     |> put_title("🔍 Looking up summoner...")
     |> put_description("Retrieving TFT profile data for **#{name}##{tag}** on **#{String.upcase(region)}**")
-    |> put_footer("TFT Tracker • Based on TFT-LP-Tracker by SailorSnoW", DiscordHelpers.get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
     |> put_color(0x3498DB) # Blue for loading
   end
@@ -192,7 +192,7 @@ defmodule Tft_tracker.Commands.Profile do
     %Nostrum.Struct.Embed{}
     |> put_title("❌ Profile Lookup Error")
     |> put_description(reason)
-    |> put_footer("TFT Tracker • Based on TFT-LP-Tracker by SailorSnoW", DiscordHelpers.get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
     |> put_color(DiscordHelpers.error_color())
   end
@@ -231,7 +231,7 @@ defmodule Tft_tracker.Commands.Profile do
     # Add footer and timestamp
     embed
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_footer("TFT Tracker • Based on TFT-LP-Tracker by SailorSnoW", DiscordHelpers.get_bot_avatar_url())
+    |> put_footer("TFT Tracker", DiscordHelpers.get_bot_avatar_url())
     |> put_color(0x1ABC9C) # Turquoise for profile
   end
 

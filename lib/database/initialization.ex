@@ -179,8 +179,6 @@ defmodule Tft_tracker.Database.Initialization do
     • **Version:** #{get_app_version()}
     • **Environment:** #{get_environment()}
     • **Features:** Profile Lookup, Game Tracking, Webhook Monitoring
-
-    *This bot is an updated version of [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by SailorSnoW*
     """
   end
 end
