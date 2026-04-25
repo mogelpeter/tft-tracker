@@ -12,7 +12,8 @@ config :logger,
 
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
-  metadata: [:module, :summoner, :function, :line]
+  metadata: [:module, :summoner, :function, :line],
+  colors: [enabled: true, debug: :cyan, info: :green, warning: :yellow, error: :red]
 
 config :logger, :default_handler,
   level: :info
