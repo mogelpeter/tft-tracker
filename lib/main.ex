@@ -54,23 +54,24 @@ defmodule Tft_tracker.Main do
       end
 
       # Heartbeat every 30 minutes with webhook notification
-      :timer.apply_interval(1_800_000, fn ->
-        Logger.info("System heartbeat - Application is running normally")
-
-        # Send heartbeat to webhook every 6 hours (every 12th interval)
-        if rem(:erlang.system_time(:second), 21_600) < 1800 do
-          Tft_tracker.Logging.WebhookLogger.send_info(
-            "💓 System heartbeat - TFT Tracker is running normally",
-            %{
-              uptime_seconds: :erlang.system_time(:second),
-              node: node(),
-              memory_mb: :erlang.memory(:total) |> div(1024 * 1024)
-            }
-          )
-        end
-      end)
+      :timer.apply_interval(1_800_000, __MODULE__, :heartbeat, [])
     end)
     
     result
+  end
+
+  def heartbeat() do
+    Logger.info("System heartbeat - Application is running normally")
+
+    if rem(:erlang.system_time(:second), 21_600) < 1800 do
+      Tft_tracker.Logging.WebhookLogger.send_info(
+        "💓 System heartbeat - TFT Tracker is running normally",
+        %{
+          uptime_seconds: :erlang.system_time(:second),
+          node: node(),
+          memory_mb: :erlang.memory(:total) |> div(1024 * 1024)
+        }
+      )
+    end
   end
 end

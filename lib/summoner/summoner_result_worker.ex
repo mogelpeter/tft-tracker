@@ -112,98 +112,99 @@ defmodule Tft_tracker.SummonerResultWorker do
     end
   end
 
-defp fetch_game_results(game_id, platform, puuid, _summoner_id, icon_id, pregame_rank, queue_id) do
-  Logger.debug("Fetching results for game #{game_id}... ")
-  case HttpClient.get_match_result(game_id, String.to_atom(platform)) do
-    :not_found ->
-      Logger.debug("Game #{game_id} results still not available, will retry.")
+  defp fetch_game_results(game_id, platform, puuid, _summoner_id, icon_id, pregame_rank, queue_id) do
+    Logger.debug("Fetching results for game #{game_id}... ")
+
+    if is_nil(platform) do
+      Logger.error("Cannot fetch game results for #{game_id}: platform is nil (summoner may have been unregistered)")
       :not_found
-    body ->
-      Logger.debug("Successfully got game #{game_id} results!")
-      game_results = GameResults.parse_from_body_response(body, puuid)
-      
-      # Retrieve new rank data - with delay as Riot API sometimes updates with delay
-      Process.sleep(2000)  # Wait 2 seconds before fetching new rank data
-      current_rank = get_current_rank(puuid, platform, queue_id)
-      
-      # Log original and current rank data for debugging
-      if pregame_rank do
-        Logger.info("Pre-game rank: #{pregame_rank["tier"]} #{pregame_rank["rank"]} (#{pregame_rank["leaguePoints"]} LP)")
-      else
-        Logger.info("No pre-game rank data available")
-      end
-      
-      if current_rank do
-        Logger.info("Current rank after game: #{current_rank["tier"]} #{current_rank["rank"]} (#{current_rank["leaguePoints"]} LP)")
-      else
-        Logger.info("No current rank data available")
-      end
-      
-      # LP-Änderung berechnen, wenn Rangdaten vorhanden sind
-      {lp_change, game_results_with_rank} = case {pregame_rank, current_rank} do
-        {nil, nil} ->
-          {0, game_results}
-        {nil, current} ->
-          # We have rank data now but didn't have it before
-          {current["leaguePoints"], GameResults.update_with_rank_info(game_results, current, current["leaguePoints"])}
-        {_original, nil} ->
-          # We had rank data before but don't have it now - Fixed unused variable warning by adding underscore
-          {0, game_results}
-        {original, current} ->
-          # Both rank data available, calculate LP change
-          lp_diff = calculate_lp_diff(original, current, game_results.placement)
-          
-          {lp_diff, GameResults.update_with_rank_info(game_results, current, lp_diff)}
-      end
-      
-      # Logge Details zur LP-Berechnung
-      if pregame_rank != nil && current_rank != nil do
-        Logger.info("LP calculation for queue #{queue_id}: Original: #{pregame_rank["tier"]} #{pregame_rank["rank"]} (#{pregame_rank["leaguePoints"]} LP) -> " <>
-                  "Current: #{current_rank["tier"]} #{current_rank["rank"]} (#{current_rank["leaguePoints"]} LP) = #{lp_change} LP")
-      end
+    else
+      case HttpClient.get_match_result(game_id, String.to_atom(platform)) do
+        :not_found ->
+          Logger.debug("Game #{game_id} results still not available, will retry.")
+          :not_found
 
-      guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, puuid})
-      channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
-      game_tag = HttpClient.get_gametag_from_puuid(puuid)
+        body ->
+          Logger.debug("Successfully got game #{game_id} results!")
+          game_results = GameResults.parse_from_body_response(body, puuid)
 
-      if game_tag && length(channel_ids) > 0 do
-        Logger.info("Sending game result embed for #{game_tag.game_name}##{game_tag.tag_line}")
-
-        embed = ResultGame.create_embed(
-          String.to_atom(platform),
-          game_tag.game_name,
-          icon_id,
-          game_results_with_rank,
-          game_tag.tag_line  # Add the tag_line parameter here
-        )
-
-        # Try to edit existing in-game messages, fallback to new messages if not found
-        Logger.debug("Attempting to retrieve message IDs for game #{game_id} (puuid: #{puuid})")
-        message_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_game_message_ids, puuid, game_id})
-        Logger.debug("Retrieved #{length(message_ids)} message IDs for game #{game_id}: #{inspect(message_ids)}")
-
-        if length(message_ids) > 0 do
-          Logger.info("Editing #{length(message_ids)} existing in-game messages for game #{game_id}")
-          AlertsDispatcher.edit_messages(message_ids, embed)
-          # Clean up stored message IDs
-          GenServer.call(Tft_tracker.RedisWorker, {:delete_game_message_ids, puuid, game_id})
-          Logger.info("Successfully edited existing messages and cleaned up message IDs for game #{game_id}")
-        else
-          Logger.info("No existing messages found for game #{game_id} (puuid: #{puuid}), sending new game result embed")
-          case AlertsDispatcher.dispatch_embed(embed, channel_ids) do
-            :no_valid_channels ->
-              Logger.warning("No valid channels found for dispatching game result embed")
-            _ ->
-              Logger.debug("Game result embed dispatched successfully")
+          if game_results.set_number do
+            Application.put_env(:tft_tracker, :current_tft_set, game_results.set_number)
           end
-        end
-      else
-        Logger.warning("Unable to send game result: missing game_tag (#{inspect(game_tag)}) or no channels (#{length(channel_ids)})")
-      end
 
-      nil
+          Process.sleep(2000)
+          current_rank = get_current_rank(puuid, platform, queue_id)
+
+          if pregame_rank do
+            Logger.info("Pre-game rank: #{pregame_rank["tier"]} #{pregame_rank["rank"]} (#{pregame_rank["leaguePoints"]} LP)")
+          else
+            Logger.info("No pre-game rank data available")
+          end
+
+          if current_rank do
+            Logger.info("Current rank after game: #{current_rank["tier"]} #{current_rank["rank"]} (#{current_rank["leaguePoints"]} LP)")
+          else
+            Logger.info("No current rank data available")
+          end
+
+          {lp_change, game_results_with_rank} = case {pregame_rank, current_rank} do
+            {nil, nil} ->
+              {0, game_results}
+            {nil, current} ->
+              {current["leaguePoints"], GameResults.update_with_rank_info(game_results, current, current["leaguePoints"])}
+            {_original, nil} ->
+              {0, game_results}
+            {original, current} ->
+              lp_diff = calculate_lp_diff(original, current, game_results.placement)
+              {lp_diff, GameResults.update_with_rank_info(game_results, current, lp_diff)}
+          end
+
+          if pregame_rank != nil && current_rank != nil do
+            Logger.info("LP calculation for queue #{queue_id}: Original: #{pregame_rank["tier"]} #{pregame_rank["rank"]} (#{pregame_rank["leaguePoints"]} LP) -> " <>
+                      "Current: #{current_rank["tier"]} #{current_rank["rank"]} (#{current_rank["leaguePoints"]} LP) = #{lp_change} LP")
+          end
+
+          guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, puuid})
+          channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
+          game_tag = HttpClient.get_gametag_from_puuid(puuid)
+
+          if game_tag && length(channel_ids) > 0 do
+            Logger.info("Sending game result embed for #{game_tag.game_name}##{game_tag.tag_line}")
+
+            embed = ResultGame.create_embed(
+              String.to_atom(platform),
+              game_tag.game_name,
+              icon_id,
+              game_results_with_rank,
+              game_tag.tag_line
+            )
+
+            Logger.debug("Attempting to retrieve message IDs for game #{game_id} (puuid: #{puuid})")
+            message_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_game_message_ids, puuid, game_id})
+            Logger.debug("Retrieved #{length(message_ids)} message IDs for game #{game_id}: #{inspect(message_ids)}")
+
+            if length(message_ids) > 0 do
+              Logger.info("Editing #{length(message_ids)} existing in-game messages for game #{game_id}")
+              AlertsDispatcher.edit_messages(message_ids, embed)
+              GenServer.call(Tft_tracker.RedisWorker, {:delete_game_message_ids, puuid, game_id})
+              Logger.info("Successfully edited existing messages and cleaned up message IDs for game #{game_id}")
+            else
+              Logger.info("No existing messages found for game #{game_id} (puuid: #{puuid}), sending new game result embed")
+              case AlertsDispatcher.dispatch_embed(embed, channel_ids) do
+                :no_valid_channels ->
+                  Logger.warning("No valid channels found for dispatching game result embed")
+                _ ->
+                  Logger.debug("Game result embed dispatched successfully")
+              end
+            end
+          else
+            Logger.warning("Unable to send game result: missing game_tag (#{inspect(game_tag)}) or no channels (#{length(channel_ids)})")
+          end
+
+          nil
+      end
+    end
   end
-end
   
   # Improved LP difference calculation
   defp calculate_lp_diff(original, current, placement) do
@@ -282,24 +283,15 @@ end
     end
   end
 
-  # Create a fallback embed when game results cannot be fetched
-  defp create_fallback_embed(game_name, tag_line, game_id) do
+  defp create_fallback_embed(game_name, tag_line, _game_id) do
     import Nostrum.Struct.Embed
 
-    # Bot-Avatar-URL for Footer-Icon
-    footer_icon = case Nostrum.Api.get_current_user() do
-      {:ok, user} -> "https://cdn.discordapp.com/avatars/#{user.id}/#{user.avatar}.png"
-      _ -> nil
-    end
-
     %Nostrum.Struct.Embed{}
-    |> put_author("Game Ended", "", "https://cdn.riotgames.com/images/LOR/regions/TFT_Icon.png")
+    |> put_author("Game Ended", "", nil)
     |> put_title("Game Results Unavailable")
-    |> put_description("**#{game_name}##{tag_line}** has finished a TFT game, but detailed results could not be retrieved.")
-    |> put_field("Game ID", "#{game_id}", true)
-    |> put_field("Status", "Results processing failed", true)
-    |> put_color(12336438)  # Orange color to indicate incomplete information
+    |> put_description("**#{game_name}##{tag_line}** finished a TFT game, but detailed results could not be retrieved.")
+    |> put_color(12336438)
     |> put_timestamp("#{DateTime.utc_now() |> DateTime.to_iso8601()}")
-    |> put_footer("TFT Tracker • Based on TFT-LP-Tracker by SailorSnoW", footer_icon)
+    |> put_footer("TFT Set #{Tft_tracker.Helpers.EmbedConstants.current_set()}", nil)
   end
 end

@@ -250,10 +250,9 @@ defmodule Tft_tracker.HttpClient do
   # Helper function to get the correct queue type for the API
   defp get_queue_type_for_queue_id(queue_id) do
     case queue_id do
-      1100 -> "RANKED_TFT"           # Standard Ranked Solo Queue
-      1160 -> "RANKED_TFT_DOUBLE_UP" # Double Up Queue
-      1130 -> "RANKED_TFT_TURBO"     # Hyper Roll
-      _ -> nil                       # If no or unknown queue, use nil
+      1100 -> "RANKED_TFT"
+      1160 -> "RANKED_TFT_DOUBLE_UP"
+      _ -> nil
     end
   end
 

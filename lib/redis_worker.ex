@@ -153,11 +153,13 @@ defmodule Tft_tracker.RedisWorker do
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:get_summoner_name, puuid}, _from, state) do
     result = get_summoner_name(state.redix_pid, puuid)
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:get_summoner_tag, puuid}, _from, state) do
     result = get_summoner_tag(state.redix_pid, puuid)
     {:reply, result, state}
@@ -187,41 +189,49 @@ defmodule Tft_tracker.RedisWorker do
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:store_game_message_ids, puuid, game_id, message_ids}, _from, state) do
     result = store_game_message_ids(state.redix_pid, puuid, game_id, message_ids)
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:get_game_message_ids, puuid, game_id}, _from, state) do
     result = get_game_message_ids(state.redix_pid, puuid, game_id)
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:delete_game_message_ids, puuid, game_id}, _from, state) do
     result = delete_game_message_ids(state.redix_pid, puuid, game_id)
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:add_bot_admin, user_id}, _from, state) do
     result = add_bot_admin(state.redix_pid, user_id)
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:remove_bot_admin, user_id}, _from, state) do
     result = remove_bot_admin(state.redix_pid, user_id)
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:is_bot_admin, user_id}, _from, state) do
     result = is_bot_admin(state.redix_pid, user_id)
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:get_bot_admins}, _from, state) do
     result = get_bot_admins(state.redix_pid)
     {:reply, result, state}
   end
 
+  @impl true
   def handle_call({:get_user_summoner_details, user_id, guild_id}, _from, state) do
     result = get_user_summoner_details(state.redix_pid, user_id, guild_id)
     {:reply, result, state}

@@ -343,7 +343,7 @@ defmodule Tft_tracker.SummonerWorker do
 
   # Hilfsfunktion, um zu prüfen, ob ein Summoner noch existiert
   defp summoner_still_exists?(puuid) do
-    case GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, puuid}) do
+    case GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, puuid}, 10000) do
       nil -> false
       _ -> true
     end

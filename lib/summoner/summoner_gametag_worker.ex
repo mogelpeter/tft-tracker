@@ -52,9 +52,8 @@ defmodule Tft_tracker.SummonerGametagWorker do
   defp fetch_gametag(puuid) do
     case HttpClient.get_gametag_from_puuid(puuid) do
       :not_found ->
-        Logger.critical(
-          "GameTag for account #{puuid} wasn't found!\n
-          This could mean that the account doesn't exist anymore and should be removed !"
+        Logger.error(
+          "GameTag for account #{puuid} wasn't found! This could mean the account no longer exists and should be removed."
         )
       game_tag ->
         Logger.debug("Successfuly got new GameTag #{game_tag.game_name}##{game_tag.tag_line} for #{puuid}")

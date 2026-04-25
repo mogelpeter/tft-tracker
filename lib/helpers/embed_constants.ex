@@ -8,9 +8,8 @@ defmodule Tft_tracker.Helpers.EmbedConstants do
   @profile_icon_url "https://ddragon.leagueoflegends.com/cdn/#{@ddragon_version}/img/profileicon/"
   @lolchess_profile_url "https://lolchess.gg/profile"
 
-  # Current TFT set
+  # Current TFT set (fallback; overridden at runtime when match data is received)
   @current_set "14"
-  @current_set_short "set#{@current_set}"
 
   # Rank Emojis - Discord custom emoji IDs
   @rank_emojis %{
@@ -38,14 +37,14 @@ defmodule Tft_tracker.Helpers.EmbedConstants do
   def lolchess_profile_url(), do: @lolchess_profile_url
 
   @doc """
-  Get current TFT set number.
+  Get current TFT set number. Returns runtime-cached value from match data, falling back to compile-time default.
   """
-  def current_set(), do: @current_set
+  def current_set(), do: Application.get_env(:tft_tracker, :current_tft_set, @current_set)
 
   @doc """
   Get current TFT set in short format (e.g., "set14").
   """
-  def current_set_short(), do: @current_set_short
+  def current_set_short(), do: "set#{current_set()}"
 
   @doc """
   Get rank emoji for a given tier.
