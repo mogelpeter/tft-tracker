@@ -290,9 +290,14 @@ defmodule Tft_tracker.RedisWorker do
           end
 
           :ok
-        {:error, %Redix.Error{message: message}} when message =~ "READONLY" ->
-          Logger.error("Redis is read-only during summoner registration: #{message}")
-          {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
+        {:error, %Redix.Error{message: message}} ->
+          if String.contains?(message, "READONLY") do
+            Logger.error("Redis is read-only during summoner registration: #{message}")
+            {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
+          else
+            Logger.error("Redis error during summoner registration: #{message}")
+            {:error, "Database error: #{message}"}
+          end
         {:error, e} ->
           Logger.error("Redis error during summoner registration: #{inspect(e)}")
           {:error, "Database error: #{inspect(e)}"}
@@ -431,9 +436,14 @@ defmodule Tft_tracker.RedisWorker do
     try do
       case Redix.command(redix_pid, ["SET", "guild:#{guild_id}:channel", channel_id], timeout: @redis_timeout) do
         {:ok, result} -> result
-        {:error, %Redix.Error{message: message}} when message =~ "READONLY" ->
-          Logger.error("Redis is read-only when setting guild channel: #{message}")
-          {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
+        {:error, %Redix.Error{message: message}} ->
+          if String.contains?(message, "READONLY") do
+            Logger.error("Redis is read-only when setting guild channel: #{message}")
+            {:error, "Redis instance is read-only. Please configure REDIS_HOST to point to the master Redis instance, not a replica."}
+          else
+            Logger.error("Redis error setting guild channel: #{message}")
+            {:error, "Database error: #{message}"}
+          end
         {:error, reason} ->
           Logger.error("Redis error setting guild channel: #{inspect(reason)}")
           {:error, "Database error: #{inspect(reason)}"}
