@@ -631,8 +631,9 @@ defmodule Tft_tracker.RedisWorker do
   defp store_game_message_ids(redix_pid, puuid, game_id, message_ids) do
     Logger.debug("Storing #{length(message_ids)} message IDs for game #{game_id} of summoner #{puuid}: #{inspect(message_ids)}")
     try do
-      # Store as JSON for easy retrieval
-      json_data = Jason.encode!(message_ids)
+      # Tuples aren't JSON-serializable — convert to [[channel_id, message_id], ...]
+      serializable = Enum.map(message_ids, fn {ch, msg} -> [ch, msg] end)
+      json_data = Jason.encode!(serializable)
       case Redix.command!(redix_pid, ["SET", "game:#{puuid}:#{game_id}:messages", json_data], timeout: @redis_timeout) do
         "OK" ->
           # Set expiration to 24 hours in case the game never finishes
@@ -664,7 +665,7 @@ defmodule Tft_tracker.RedisWorker do
           case Jason.decode(json_data) do
             {:ok, message_ids} ->
               Logger.debug("Successfully decoded #{length(message_ids)} message IDs")
-              message_ids
+              Enum.map(message_ids, fn [ch, msg] -> {ch, msg} end)
             {:error, reason} ->
               Logger.error("Failed to decode JSON for key #{key}: #{inspect(reason)}")
               []

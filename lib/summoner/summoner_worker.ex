@@ -127,23 +127,7 @@ defmodule Tft_tracker.SummonerWorker do
                     end
                     data
                   _ ->
-                    # Fallback to Solo Queue rank if no specific rank found
-                    case HttpClient.get_summoner_rank(state[:summoner_puuid], platform_atom) do
-                      {:ok, data} ->
-                        # Save fallback rank data
-                        try do
-                          GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_pregame_rank, state[:summoner_puuid], new_game_data.game_id, data}, 10000)
-                          StructuredLogger.log(:info, "Saved fallback pre-game rank", context, [
-                            tier: data["tier"],
-                            rank: data["rank"],
-                            lp: data["leaguePoints"]
-                          ])
-                        rescue
-                          e -> StructuredLogger.log_error("Failed to save fallback rank", e, context)
-                        end
-                        data
-                      _ -> nil
-                    end
+                    nil
                 end
               else
                 nil
