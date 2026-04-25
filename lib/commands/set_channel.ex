@@ -112,5 +112,8 @@ defmodule Tft_tracker.Commands.SetChannel do
   
 
   @impl true
+  def options(), do: []
+
+  @impl true
   def type(), do: :slash
 end

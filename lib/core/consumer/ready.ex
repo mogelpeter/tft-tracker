@@ -57,14 +57,14 @@ defmodule Tft_tracker.Consumer.Ready do
       else
         Logger.info("Commands up to date in guild #{guild.id}, skipping overwrite")
       end
-    end)
 
-    Enum.each(@commands, fn {name, module} ->
-      try do
-        Nosedrum.Storage.Dispatcher.add_command(name, module)
-      rescue
-        e -> Logger.warning("Failed to register local route for #{name}: #{inspect(e)}")
-      end
+      Enum.each(@commands, fn {name, module} ->
+        try do
+          Nosedrum.Storage.Dispatcher.add_command(name, module, guild.id)
+        rescue
+          e -> Logger.warning("Failed to register local route for #{name} in #{guild.id}: #{inspect(e)}")
+        end
+      end)
     end)
   end
 
