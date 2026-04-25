@@ -3,6 +3,10 @@ defmodule Tft_tracker.Main do
   require Logger
 
   def start(_type, _args) do
+    # Suppress Nostrum warnings for Discord gateway events it doesn't handle
+    # (e.g. VOICE_CHANNEL_START_TIME_UPDATE, VOICE_CHANNEL_STATUS_UPDATE)
+    Logger.put_module_level(Nostrum.Shard.Dispatch, :error)
+
     # Start Redis first as it's a critical dependency
     children = [
       Tft_tracker.RedisWorker,

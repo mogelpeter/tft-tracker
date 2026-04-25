@@ -20,8 +20,8 @@ defmodule Tft_tracker.Consumer.Ready do
   @spec handle(map()) :: :ok
   def handle(data) do
     Task.start(fn ->
-      setup_global_commands()
-      clear_stale_guild_commands(data.guilds)
+      register_guild_commands(data.guilds)
+      clear_global_commands()
       detect_ddragon_version()
       detect_current_tft_set()
     end)
@@ -30,36 +30,35 @@ defmodule Tft_tracker.Consumer.Ready do
     :ok = Api.update_status(:online, "Teamfight Tactics")
   end
 
-  # Register commands globally with Discord (once, not per-guild).
-  # Only overwrites if the command set has changed to avoid rate limits.
-  defp setup_global_commands() do
+  # Guild commands propagate instantly (vs global commands' ~1h delay).
+  # Only overwrites when command set has changed to avoid rate limits.
+  defp register_guild_commands(guilds) do
     desired = build_command_list()
     desired_names = desired |> Enum.map(& &1[:name]) |> Enum.sort()
 
-    needs_update =
-      case Api.get_global_application_commands() do
-        {:ok, existing} ->
-          existing_names = existing |> Enum.map(& &1.name) |> Enum.sort()
-          existing_names != desired_names
+    Enum.each(guilds, fn guild ->
+      needs_update =
+        case Api.get_guild_application_commands(guild.id) do
+          {:ok, existing} ->
+            existing_names = existing |> Enum.map(& &1.name) |> Enum.sort()
+            existing_names != desired_names
+          {:error, e} ->
+            Logger.warning("Could not fetch commands for guild #{guild.id}, will overwrite: #{inspect(e)}")
+            true
+        end
 
-        {:error, e} ->
-          Logger.warning("Could not fetch global commands, will overwrite: #{inspect(e)}")
-          true
+      if needs_update do
+        case Api.bulk_overwrite_guild_application_commands(guild.id, desired) do
+          {:ok, _} ->
+            Logger.info("Registered #{length(desired)} commands in guild #{guild.id}")
+          {:error, e} ->
+            Logger.error("Failed to register commands in guild #{guild.id}: #{inspect(e)}")
+        end
+      else
+        Logger.info("Commands up to date in guild #{guild.id}, skipping overwrite")
       end
+    end)
 
-    if needs_update do
-      case Api.bulk_overwrite_global_application_commands(desired) do
-        {:ok, _} ->
-          Logger.info("Registered #{length(desired)} global application commands")
-
-        {:error, e} ->
-          Logger.error("Failed to register global commands: #{inspect(e)}")
-      end
-    else
-      Logger.info("Global commands already up to date, skipping overwrite")
-    end
-
-    # Register routing handlers locally in nosedrum (no guild_id = global routing)
     Enum.each(@commands, fn {name, module} ->
       try do
         Nosedrum.Storage.Dispatcher.add_command(name, module)
@@ -69,33 +68,20 @@ defmodule Tft_tracker.Consumer.Ready do
     end)
   end
 
-  # Remove guild-specific commands from every guild — they cause duplicates
-  # alongside global commands. Only calls Discord when guild commands exist.
-  # 1 second sleep between guilds to stay within rate limits.
-  defp clear_stale_guild_commands(guilds) do
-    Enum.with_index(guilds)
-    |> Enum.each(fn {guild, idx} ->
-      if idx > 0, do: Process.sleep(1000)
-
-      case Api.get_guild_application_commands(guild.id) do
-        {:ok, []} ->
-          :ok
-
-        {:ok, _existing} ->
-          Logger.info("Clearing guild-specific commands for guild #{guild.id}")
-
-          case Api.bulk_overwrite_guild_application_commands(guild.id, []) do
-            {:ok, _} ->
-              Logger.info("Cleared guild commands for guild #{guild.id}")
-
-            {:error, e} ->
-              Logger.warning("Failed to clear guild commands for #{guild.id}: #{inspect(e)}")
-          end
-
-        {:error, e} ->
-          Logger.warning("Could not check guild commands for #{guild.id}: #{inspect(e)}")
-      end
-    end)
+  # Clear any leftover global commands from previous bot versions.
+  defp clear_global_commands() do
+    case Api.get_global_application_commands() do
+      {:ok, []} ->
+        :ok
+      {:ok, _existing} ->
+        Logger.info("Clearing stale global commands...")
+        case Api.bulk_overwrite_global_application_commands([]) do
+          {:ok, _} -> Logger.info("Global commands cleared")
+          {:error, e} -> Logger.warning("Failed to clear global commands: #{inspect(e)}")
+        end
+      {:error, e} ->
+        Logger.warning("Could not check global commands: #{inspect(e)}")
+    end
   end
 
   defp detect_ddragon_version() do

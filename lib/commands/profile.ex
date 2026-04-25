@@ -217,8 +217,6 @@ defmodule Tft_tracker.Commands.Profile do
     description = """
     **Region:** #{String.upcase(region)}
     **Requested Stats:** #{format_queue_type(queue_type)}
-
-    *This bot is an updated version of [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by SailorSnoW*
     """
 
     embed = %Nostrum.Struct.Embed{}
