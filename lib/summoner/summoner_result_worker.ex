@@ -97,15 +97,8 @@ defmodule Tft_tracker.SummonerResultWorker do
   defp get_current_rank(puuid, platform, queue_id) do
     if puuid && platform do
       case HttpClient.get_summoner_rank(puuid, String.to_atom(platform), queue_id) do
-        {:ok, rank_data} ->
-          # We don't save to Redis as we always want to fetch queue-specific rank
-          rank_data
-        _ ->
-          # If no queue-specific rank found, try the default rank
-          case HttpClient.get_summoner_rank(puuid, String.to_atom(platform)) do
-            {:ok, rank_data} -> rank_data
-            _ -> nil
-          end
+        {:ok, rank_data} -> rank_data
+        _ -> nil
       end
     else
       nil

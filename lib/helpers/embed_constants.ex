@@ -3,17 +3,16 @@ defmodule Tft_tracker.Helpers.EmbedConstants do
   Constants used across embed modules for TFT tracking.
   """
 
-  # Current DDragon version - update when new patches come out
-  @ddragon_version "14.13.1"
-  @profile_icon_url "https://ddragon.leagueoflegends.com/cdn/#{@ddragon_version}/img/profileicon/"
+  # DDragon version fallback — overridden at runtime by auto-detection on startup
+  @ddragon_version_fallback "15.1.1"
   @lolchess_profile_url "https://lolchess.gg/profile"
 
-  # Current TFT set (fallback; overridden at runtime when match data is received)
+  # Current TFT set fallback — overridden at runtime from match data or startup detection
   @current_set "14"
 
   # Rank Emojis - Discord custom emoji IDs
   @rank_emojis %{
-    "IRON" => "<:iron:1348063613973069864>",
+    "IRON" => "<:iron:1348063618406547506>",
     "BRONZE" => "<:bronze:1348063612786311289>",
     "SILVER" => "<:silver:1348063617030819963>",
     "GOLD" => "<:gold:1348063611293143253>",
@@ -27,9 +26,12 @@ defmodule Tft_tracker.Helpers.EmbedConstants do
   }
 
   @doc """
-  Get the profile icon base URL.
+  Get the profile icon base URL. Uses runtime-detected DDragon version if available.
   """
-  def profile_icon_url(), do: @profile_icon_url
+  def profile_icon_url() do
+    version = Application.get_env(:tft_tracker, :ddragon_version, @ddragon_version_fallback)
+    "https://ddragon.leagueoflegends.com/cdn/#{version}/img/profileicon/"
+  end
 
   @doc """
   Get the lolchess profile base URL.

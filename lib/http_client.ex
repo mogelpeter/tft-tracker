@@ -321,6 +321,35 @@ defmodule Tft_tracker.HttpClient do
     end
   end
 
+  @spec get_recent_match_set(String.t(), Platforms.t()) :: {:ok, integer()} | {:error, String.t()}
+  def get_recent_match_set(puuid, platform) do
+    region = Platforms.region(platform)
+    endpoint = Regions.endpoint(region)
+    req = create_request_client(endpoint)
+
+    with {:ok, %Response{status: ls, body: [match_id | _]}} when ls in 200..299 <-
+           make_api_request(req, "/tft/match/v1/matchlist/by-puuid/#{puuid}/ids?count=1"),
+         {:ok, %Response{status: ms, body: body}} when ms in 200..299 <-
+           make_api_request(req, "/tft/match/v1/matches/#{match_id}") do
+      case get_in(body, ["info", "tft_set_number"]) do
+        nil -> {:error, "no tft_set_number in match data"}
+        set -> {:ok, set}
+      end
+    else
+      _ -> {:error, "could not fetch match for set detection"}
+    end
+  end
+
+  @spec get_latest_ddragon_version() :: {:ok, String.t()} | {:error, String.t()}
+  def get_latest_ddragon_version() do
+    case Req.get("https://ddragon.leagueoflegends.com/api/versions.json", receive_timeout: 10_000) do
+      {:ok, %{status: status, body: [latest | _]}} when status in 200..299 ->
+        {:ok, latest}
+      _ ->
+        {:error, "could not fetch ddragon versions"}
+    end
+  end
+
   defp get_api_key() do
     Application.get_env(:tft_tracker, :api_key)
   end

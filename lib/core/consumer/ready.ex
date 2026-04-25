@@ -3,6 +3,7 @@ defmodule Tft_tracker.Consumer.Ready do
   @moduledoc "Handles the `READY` event."
 
   alias Tft_tracker.Commands
+  alias Tft_tracker.HttpClient
   alias Nostrum.Api
 
   @commands %{
@@ -21,6 +22,8 @@ defmodule Tft_tracker.Consumer.Ready do
     Task.start(fn ->
       setup_global_commands()
       clear_stale_guild_commands(data.guilds)
+      detect_ddragon_version()
+      detect_current_tft_set()
     end)
 
     Logger.notice("⚡ Logged in and ready, seeing `#{length(data.guilds)}` guilds.")
@@ -93,6 +96,36 @@ defmodule Tft_tracker.Consumer.Ready do
           Logger.warning("Could not check guild commands for #{guild.id}: #{inspect(e)}")
       end
     end)
+  end
+
+  defp detect_ddragon_version() do
+    case HttpClient.get_latest_ddragon_version() do
+      {:ok, version} ->
+        Application.put_env(:tft_tracker, :ddragon_version, version)
+        Logger.info("DDragon version detected: #{version}")
+      {:error, reason} ->
+        Logger.warning("Could not detect DDragon version: #{reason}")
+    end
+  end
+
+  defp detect_current_tft_set() do
+    summoners = GenServer.call(Tft_tracker.RedisWorker, {:get_tracked_summoners})
+
+    case summoners do
+      [puuid | _] ->
+        platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, puuid})
+        if platform do
+          case HttpClient.get_recent_match_set(puuid, String.to_atom(platform)) do
+            {:ok, set_number} ->
+              Application.put_env(:tft_tracker, :current_tft_set, set_number)
+              Logger.info("TFT set detected: #{set_number}")
+            {:error, reason} ->
+              Logger.warning("Could not detect TFT set: #{reason}")
+          end
+        end
+      _ ->
+        Logger.info("No tracked summoners — skipping TFT set detection")
+    end
   end
 
   defp build_command_list() do

@@ -133,23 +133,13 @@ defmodule Tft_tracker.Commands.Profile do
       "solo" ->
         case HttpClient.get_summoner_rank(puuid, platform_atom, 1100) do
           {:ok, data} -> {:solo, data}
-          _ ->
-            # Fallback to any available rank
-            case HttpClient.get_summoner_rank(puuid, platform_atom) do
-              {:ok, data} -> {:solo, data}
-              _ -> :not_ranked
-            end
+          _ -> :not_ranked
         end
 
       "doubleup" ->
         case HttpClient.get_summoner_rank(puuid, platform_atom, 1160) do
           {:ok, data} -> {:doubleup, data}
-          _ ->
-            # Fallback to any available rank
-            case HttpClient.get_summoner_rank(puuid, platform_atom) do
-              {:ok, data} -> {:doubleup, data}
-              _ -> :not_ranked
-            end
+          _ -> :not_ranked
         end
 
       "both" ->
@@ -158,7 +148,6 @@ defmodule Tft_tracker.Commands.Profile do
         {:both, solo_rank, doubleup_rank}
 
       _ ->
-        # Default to solo
         case HttpClient.get_summoner_rank(puuid, platform_atom, 1100) do
           {:ok, data} -> {:solo, data}
           _ -> :not_ranked
