@@ -61,4 +61,7 @@ docker-compose.override.yml
 # Debug files
 *.stackdump
 .elixir_ls/
-/.claude
+
+# Local tooling
+/.claude/
+/tasks/
