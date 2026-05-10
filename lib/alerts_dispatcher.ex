@@ -89,9 +89,13 @@ defmodule Tft_tracker.AlertsDispatcher do
     Enum.with_index(message_data)
     |> Enum.each(fn {{channel_id, message_id}, index} ->
       Task.start(fn ->
-        # Add staggered delay to prevent rate limiting
         Process.sleep(index * 200)
-        edit_embed_with_retry(channel_id, message_id, embed, context, 3)
+        try do
+          edit_embed_with_retry(channel_id, message_id, embed, context, 3)
+        catch
+          :exit, reason ->
+            Logger.error("Edit task exited for channel #{channel_id}, message #{message_id}: #{inspect(reason)}")
+        end
       end)
     end)
   end
@@ -285,6 +289,30 @@ defmodule Tft_tracker.AlertsDispatcher do
         ])
         MetricsCollector.record_performance("discord_message_edit", duration, %{channel_id: channel_id})
 
+      {:error, {:rate_limited, wait_ms}} when retries_left > 0 ->
+        alias Tft_tracker.Logging.StructuredLogger
+
+        StructuredLogger.log(:warning, "Rate limited editing embed, waiting #{wait_ms}ms before retry", context, [
+          channel_id: channel_id,
+          message_id: message_id,
+          wait_ms: wait_ms,
+          retries_left: retries_left - 1
+        ])
+
+        Process.sleep(wait_ms)
+
+        edit_embed_with_retry(channel_id, message_id, embed, context, retries_left - 1)
+
+      {:error, {:rate_limited, _}} ->
+        alias Tft_tracker.Logging.StructuredLogger
+        alias Tft_tracker.Monitoring.MetricsCollector
+
+        StructuredLogger.log(:error, "Rate limited editing embed, no retries left", context, [
+          channel_id: channel_id,
+          message_id: message_id
+        ])
+        MetricsCollector.record_error(:discord_edit_rate_limited, __MODULE__, %{channel_id: channel_id})
+
       {:error, reason} when retries_left > 0 ->
         alias Tft_tracker.Logging.StructuredLogger
 
@@ -295,7 +323,6 @@ defmodule Tft_tracker.AlertsDispatcher do
           retries_left: retries_left - 1
         ])
 
-        # Wait before retrying (exponential backoff)
         wait_time = (4 - retries_left) * 1000  # 1s, 2s, 3s
         Process.sleep(wait_time)
 
@@ -336,7 +363,11 @@ defmodule Tft_tracker.AlertsDispatcher do
                 %{status_code: 404} ->
                   {:error, "Message #{message_id} not found in channel #{channel_id}"}
                 %{status_code: 429} ->
-                  {:error, "Rate limited for channel #{channel_id}"}
+                  wait_ms = case e.response do
+                    %{"retry_after" => ra} when is_number(ra) -> trunc(ra * 1000) + 250
+                    _ -> 5000
+                  end
+                  {:error, {:rate_limited, wait_ms}}
                 _ ->
                   {:error, "API error: #{inspect(e)}"}
               end
@@ -354,12 +385,19 @@ defmodule Tft_tracker.AlertsDispatcher do
             %{status_code: 404} ->
               {:error, "Message not found in channel #{channel_id}"}
             %{status_code: 429} ->
-              {:error, "Rate limited for channel #{channel_id}"}
+              wait_ms = case e.response do
+                %{"retry_after" => ra} when is_number(ra) -> trunc(ra * 1000) + 250
+                _ -> 5000
+              end
+              {:error, {:rate_limited, wait_ms}}
             _ ->
               {:error, "API error: #{inspect(e)}"}
           end
         e ->
           {:error, "Unexpected error: #{inspect(e)}"}
+      catch
+        :exit, reason ->
+          {:error, "Process exit: #{inspect(reason)}"}
       end
     else
       {:error, "Could not parse channel ID: #{inspect(channel_id)}"}

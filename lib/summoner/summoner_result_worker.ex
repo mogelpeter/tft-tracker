@@ -157,24 +157,31 @@ defmodule Tft_tracker.SummonerResultWorker do
                       "Current: #{current_rank["tier"]} #{current_rank["rank"]} (#{current_rank["leaguePoints"]} LP) = #{lp_change} LP")
           end
 
+          # Retrieve message IDs first — before game_tag, so existing in-game embeds are
+          # always updated even if the Riot gametag API call fails transiently.
+          Logger.debug("Attempting to retrieve message IDs for game #{game_id} (puuid: #{puuid})")
+          message_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_game_message_ids, puuid, game_id})
+          Logger.debug("Retrieved #{length(message_ids)} message IDs for game #{game_id}: #{inspect(message_ids)}")
+
           guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, puuid})
           channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
           game_tag = HttpClient.get_gametag_from_puuid(puuid)
 
+          {game_name, tag_line} = case game_tag do
+            %{game_name: gn, tag_line: tl} when is_binary(gn) and is_binary(tl) -> {gn, tl}
+            _ -> {"Unknown", "TFT"}
+          end
+
+          embed = ResultGame.create_embed(
+            String.to_atom(platform),
+            game_name,
+            icon_id,
+            game_results_with_rank,
+            tag_line
+          )
+
           if game_tag && length(channel_ids) > 0 do
-            Logger.info("Sending game result embed for #{game_tag.game_name}##{game_tag.tag_line}")
-
-            embed = ResultGame.create_embed(
-              String.to_atom(platform),
-              game_tag.game_name,
-              icon_id,
-              game_results_with_rank,
-              game_tag.tag_line
-            )
-
-            Logger.debug("Attempting to retrieve message IDs for game #{game_id} (puuid: #{puuid})")
-            message_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_game_message_ids, puuid, game_id})
-            Logger.debug("Retrieved #{length(message_ids)} message IDs for game #{game_id}: #{inspect(message_ids)}")
+            Logger.info("Sending game result embed for #{game_name}##{tag_line}")
 
             if length(message_ids) > 0 do
               Logger.info("Editing #{length(message_ids)} existing in-game messages for game #{game_id}")
@@ -191,7 +198,13 @@ defmodule Tft_tracker.SummonerResultWorker do
               end
             end
           else
-            Logger.warning("Unable to send game result: missing game_tag (#{inspect(game_tag)}) or no channels (#{length(channel_ids)})")
+            if length(message_ids) > 0 do
+              Logger.warning("game_tag unavailable for #{puuid}, still editing #{length(message_ids)} existing embed(s) for game #{game_id}")
+              AlertsDispatcher.edit_messages(message_ids, embed)
+              GenServer.call(Tft_tracker.RedisWorker, {:delete_game_message_ids, puuid, game_id})
+            else
+              Logger.warning("Unable to send game result: missing game_tag (#{inspect(game_tag)}) or no channels (#{length(channel_ids)})")
+            end
           end
 
           nil
