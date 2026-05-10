@@ -22,15 +22,11 @@ die()     { echo -e "${RED}[ERROR]${NC} $*" >&2; exit 1; }
 
 # ===== APT LOCK =====
 wait_for_apt_lock() {
-    local lock="/var/lib/dpkg/lock-frontend"
     local timeout=300 elapsed=0
-    while sudo fuser "$lock" >/dev/null 2>&1; do
-        if [[ $elapsed -eq 0 ]]; then
-            local holder
-            holder=$(sudo lsof -t "$lock" 2>/dev/null | xargs -r ps -p --no-headers -o comm 2>/dev/null || echo "unknown")
-            warn "apt lock held by: $holder — waiting (max ${timeout}s)..."
-        fi
-        [[ $elapsed -ge $timeout ]] && die "apt lock held for >${timeout}s. Run: sudo kill $(sudo lsof -t $lock) or reboot."
+    # flock(1) ships with util-linux — always present on Ubuntu; non-blocking lock attempt
+    while ! sudo flock -n /var/lib/dpkg/lock-frontend true 2>/dev/null; do
+        [[ $elapsed -eq 0 ]] && warn "apt lock held — waiting up to ${timeout}s (unattended-upgrades?)"
+        [[ $elapsed -ge $timeout ]] && die "apt lock held for >${timeout}s. Check: sudo lsof /var/lib/dpkg/lock-frontend"
         sleep 5; elapsed=$((elapsed + 5))
     done
     [[ $elapsed -gt 0 ]] && ok "apt lock released after ${elapsed}s"
