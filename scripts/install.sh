@@ -20,8 +20,25 @@ die()     { echo -e "${RED}[ERROR]${NC} $*" >&2; exit 1; }
 # ===== GUARDS =====
 [[ "$EUID" -eq 0 ]] && die "Do not run as root. Run as a regular user with sudo access."
 
+# ===== APT LOCK =====
+wait_for_apt_lock() {
+    local lock="/var/lib/dpkg/lock-frontend"
+    local timeout=300 elapsed=0
+    while sudo fuser "$lock" >/dev/null 2>&1; do
+        if [[ $elapsed -eq 0 ]]; then
+            local holder
+            holder=$(sudo lsof -t "$lock" 2>/dev/null | xargs -r ps -p --no-headers -o comm 2>/dev/null || echo "unknown")
+            warn "apt lock held by: $holder — waiting (max ${timeout}s)..."
+        fi
+        [[ $elapsed -ge $timeout ]] && die "apt lock held for >${timeout}s. Run: sudo kill $(sudo lsof -t $lock) or reboot."
+        sleep 5; elapsed=$((elapsed + 5))
+    done
+    [[ $elapsed -gt 0 ]] && ok "apt lock released after ${elapsed}s"
+}
+
 # ===== DOCKER =====
 install_docker() {
+    wait_for_apt_lock
     info "Installing Docker via get.docker.com..."
     curl -fsSL https://get.docker.com | sh
     sudo usermod -aG docker "$USER"
