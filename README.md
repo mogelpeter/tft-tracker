@@ -147,6 +147,8 @@ Each tracked summoner gets its own supervision tree:
 | `/addadmin` | Add a bot administrator | Bot Owner Only |
 | `/removeadmin` | Remove a bot administrator | Bot Owner Only |
 | `/link` | Link summoner to any user | Bot Admins |
+| `/leaderboard` | Show tracked summoners sorted by rank + LP + win rate | Everyone |
+| `/setlog [channel]` | Set a channel to receive live container logs (updates every 5 min) | Everyone |
 
 ### Command Examples
 ```
@@ -174,7 +176,6 @@ Each tracked summoner gets its own supervision tree:
 ### Tracked Game Modes
 - **Ranked Solo Queue** (Queue ID: 1100)
 - **Ranked Double Up** (Queue ID: 1160)
-- **Hyper Roll** (Queue ID: 1130)
 
 ## 🐳 Docker Deployment
 
@@ -330,6 +331,15 @@ docker compose exec redis redis-cli ping
 
 # Check Redis logs
 docker compose logs redis
+```
+
+### Redis READONLY error
+
+If you see `READONLY You can't write against a read only replica`, your `REDIS_HOST`
+points to a replica. Set it to the master instance and verify:
+
+```bash
+redis-cli -h $REDIS_HOST -p $REDIS_PORT INFO replication | grep role
 ```
 
 #### Performance Issues
