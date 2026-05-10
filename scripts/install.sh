@@ -87,38 +87,69 @@ clone_repo() {
         return
     fi
 
-    local repo_url branch clone_url
+    local repo_url branch clone_url is_private ssh_key_path
     read -rp "Repo URL [$DEFAULT_REPO_URL]: " repo_url
     repo_url="${repo_url:-$DEFAULT_REPO_URL}"
     read -rp "Branch [$DEFAULT_BRANCH]: " branch
     branch="${branch:-$DEFAULT_BRANCH}"
 
     clone_url="$repo_url"
+    is_private="n"
+    ssh_key_path=""
 
     read -rp "Is this a private repository? [y/N] " is_private
     if [[ "$is_private" =~ ^[Yy]$ ]]; then
-        read -rsp "GitHub Personal Access Token (PAT): " GH_TOKEN
         echo
-        [[ -z "$GH_TOKEN" ]] && die "Token cannot be empty."
-        # Embed token for clone only
-        clone_url="${repo_url/https:\/\//https:\/\/${GH_TOKEN}@}"
+        echo "  SSH key required for private repo access."
+        echo
+        echo "  ── How to create an SSH key for GitHub ──────────────────────────────"
+        echo "  1. Generate:    ssh-keygen -t ed25519 -C \"your@email.com\""
+        echo "  2. Show pubkey: cat ~/.ssh/id_ed25519.pub"
+        echo "  3. Add to GitHub: github.com → Settings → SSH and GPG keys → New SSH key"
+        echo "  4. Test:        ssh -T git@github.com"
+        echo "  ─────────────────────────────────────────────────────────────────────"
+        echo
+
+        local default_key="$HOME/.ssh/id_ed25519"
+        read -rp "  Path to SSH private key [$default_key]: " ssh_key_path
+        ssh_key_path="${ssh_key_path:-$default_key}"
+
+        [[ ! -f "$ssh_key_path" ]] && die "SSH key not found: $ssh_key_path"
+        chmod 600 "$ssh_key_path"
+
+        # Convert HTTPS URL to SSH format: https://github.com/u/r → git@github.com:u/r.git
+        clone_url=$(echo "$repo_url" | sed 's|https://github.com/|git@github.com:|')
+        [[ "$clone_url" != *.git ]] && clone_url="${clone_url}.git"
+
+        info "Testing SSH connection to GitHub..."
+        local ssh_test
+        ssh_test=$(ssh -i "$ssh_key_path" -o StrictHostKeyChecking=accept-new -T git@github.com 2>&1 || true)
+        if echo "$ssh_test" | grep -q "successfully authenticated"; then
+            ok "SSH connection verified"
+        else
+            warn "SSH test output: $ssh_test"
+            warn "Make sure your public key is added to GitHub (Settings → SSH and GPG keys)."
+            read -rp "Continue anyway? [y/N] " cont
+            [[ ! "$cont" =~ ^[Yy]$ ]] && die "Aborted."
+        fi
+
+        # Persist SSH config so future git pulls use the right key
+        local ssh_config="$HOME/.ssh/config"
+        mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+        if ! grep -q "^Host github.com" "$ssh_config" 2>/dev/null; then
+            printf '\nHost github.com\n    IdentityFile %s\n    StrictHostKeyChecking accept-new\n' \
+                "$ssh_key_path" >> "$ssh_config"
+            chmod 600 "$ssh_config"
+            ok "SSH config updated: always use $ssh_key_path for github.com"
+        fi
     fi
 
     info "Cloning $repo_url (branch: $branch) → $INSTALL_DIR ..."
-    git clone --branch "$branch" "$clone_url" "$INSTALL_DIR"
-
-    # Strip token from remote — store credentials via helper instead
-    if [[ "$is_private" =~ ^[Yy]$ ]]; then
-        cd "$INSTALL_DIR"
-        git remote set-url origin "$repo_url"
-        # Store token for future pulls (git credential store)
-        local cred_host
-        cred_host=$(echo "$repo_url" | sed 's|https://||; s|/.*||')
-        git config credential.helper store
-        printf 'https://%s:x-oauth-basic@%s\n' "$GH_TOKEN" "$cred_host" >> "$HOME/.git-credentials"
-        chmod 600 "$HOME/.git-credentials"
-        ok "Token stored in ~/.git-credentials for future pulls"
-        unset GH_TOKEN clone_url
+    if [[ -n "$ssh_key_path" ]]; then
+        GIT_SSH_COMMAND="ssh -i $ssh_key_path -o StrictHostKeyChecking=accept-new" \
+            git clone --branch "$branch" "$clone_url" "$INSTALL_DIR"
+    else
+        git clone --branch "$branch" "$clone_url" "$INSTALL_DIR"
     fi
 
     ok "Repository cloned to $INSTALL_DIR"
