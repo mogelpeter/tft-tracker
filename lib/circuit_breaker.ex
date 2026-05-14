@@ -80,28 +80,31 @@ defmodule Tft_tracker.CircuitBreaker do
   defp execute_with_circuit_breaker(fun, state) do
     try do
       result = fun.()
-      # Success - reset failure count or close circuit
-      new_state = case state.state do
-        :half_open -> %{state | state: :closed, failure_count: 0, half_open_requests: 0}
-        _ -> %{state | failure_count: 0}
+      new_state = case result do
+        {:ok, _} ->
+          case state.state do
+            :half_open -> %{state | state: :closed, failure_count: 0, half_open_requests: 0}
+            _ -> %{state | failure_count: 0}
+          end
+        {:error, _} ->
+          handle_failure(state)
       end
       {:reply, result, new_state}
     rescue
       error ->
         Logger.warning("Circuit breaker rescued error: #{inspect(error)}")
-        handle_failure(state)
+        {:reply, {:error, :function_failed}, handle_failure(state)}
     catch
       kind, reason ->
         Logger.warning("Circuit breaker caught #{kind}: #{inspect(reason)}")
-        handle_failure(state)
+        {:reply, {:error, :function_failed}, handle_failure(state)}
     end
   end
 
   defp handle_failure(state) do
     failure_count = state.failure_count + 1
 
-    new_state = cond do
-      # Trip the circuit if we've exceeded the threshold
+    cond do
       failure_count >= state.failure_threshold ->
         Logger.warning("Circuit breaker opened due to #{failure_count} failures")
         %{state |
@@ -110,7 +113,6 @@ defmodule Tft_tracker.CircuitBreaker do
           last_failure_time: System.monotonic_time(:millisecond)
         }
 
-      # Stay in half-open but record failure
       state.state == :half_open ->
         Logger.warning("Circuit breaker moving back to open from half-open")
         %{state |
@@ -119,12 +121,9 @@ defmodule Tft_tracker.CircuitBreaker do
           last_failure_time: System.monotonic_time(:millisecond)
         }
 
-      # Stay closed but increment failure count
       true ->
         %{state | failure_count: failure_count}
     end
-
-    {:reply, {:error, :function_failed}, new_state}
   end
 
   defp should_attempt_reset?(state) do
