@@ -1,5 +1,10 @@
 # TFT Tracker Discord Bot
 
+[![Status](https://img.shields.io/badge/status-stable-b7791f?style=flat-square)](#)
+[![Written in](https://img.shields.io/badge/written%20in-Elixir-b7791f?style=flat-square)](#)
+[![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/Vb48qwrg9B)
+[![Discord user](https://img.shields.io/badge/Discord-%40mogelpeter-5865F2?style=flat-square&logo=discord&logoColor=white)](https://discord.gg/Vb48qwrg9B)
+
 A comprehensive Discord bot for tracking Teamfight Tactics (TFT) players built with Elixir. This bot provides real-time game notifications, match results, and detailed player statistics with rich Discord embeds and admin management features.
 
 ## 🚀 Features
