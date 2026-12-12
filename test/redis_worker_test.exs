@@ -14,10 +14,11 @@ defmodule Tft_tracker.RedisWorkerTest do
     :ok
   end
 
-  defp register(user_id) do
+  defp register(user_id, allow_transfer \\ false) do
     GenServer.call(
       RedisWorker,
-      {:register_summoner, @puuid, "euw1", @guild, "name", "tag", @puuid, 29, user_id}
+      {:register_summoner, @puuid, "euw1", @guild, "name", "tag", @puuid, 29, user_id,
+       allow_transfer}
     )
   end
 
@@ -35,9 +36,17 @@ defmodule Tft_tracker.RedisWorkerTest do
     assert Redix.command!(:redix, ["KEYS", "summoner:*"]) == []
   end
 
+  test "another member cannot take over a tracked summoner" do
+    assert register("111") == :ok
+    assert {:error, _} = register("222")
+    assert user_summoners("111") == [@puuid]
+    assert user_summoners("222") == []
+    assert GenServer.call(RedisWorker, {:get_summoner_owner, @puuid, @guild}) == "111"
+  end
+
   test "linking a tracked summoner to another user moves it" do
     assert register("111") == :ok
-    assert register("222") == :ok
+    assert register("222", true) == :ok
     assert user_summoners("111") == []
     assert user_summoners("222") == [@puuid]
   end

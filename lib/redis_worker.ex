@@ -66,8 +66,17 @@ defmodule Tft_tracker.RedisWorker do
   end
 
   @impl true
-  def handle_call({:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id}, _from, state) do
-    result = register_summoner(state.redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id)
+  def handle_call({:register_summoner, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id, allow_transfer}, _from, state) do
+    # Checked inside this call, so nobody can claim the summoner between check and write.
+    owner_id = get_summoner_owner(state.redix_pid, puuid, guild_id)
+
+    result =
+      if allow_transfer or owner_id in [nil, user_id] do
+        register_summoner(state.redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id)
+      else
+        {:error, "This summoner is already tracked by another member of this server."}
+      end
+
     {:reply, result, state}
   end
 
