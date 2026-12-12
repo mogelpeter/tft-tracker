@@ -18,6 +18,8 @@ Based on [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by Sailo
 ## Features
 
 - Live alerts for Ranked and Double Up games
+- Results also come from the match history, because Riot's TFT spectator API currently misses running
+  games ([developer-relations#1195](https://github.com/RiotGames/developer-relations/issues/1195))
 - Results with placement, LP change, rank, gold, damage and Double Up partner
 - Profile lookup for any player
 - Links to lolchess.gg
@@ -91,7 +93,7 @@ application they were added with, because Riot's player IDs differ between appli
 | `DISCORD_BOT_TOKEN` | yes | | Bot token |
 | `RIOT_API_KEY` | yes | | Riot Games API key |
 | `BOT_OWNER_ID` | no | | Your Discord user ID; needed for the bot admin commands |
-| `WEBHOOK` | no | | Discord webhook for status and error messages |
+| `WEBHOOK` | no | | Discord webhook for audit, error and heartbeat messages. The startup notice goes to the `/set_channel` channel |
 | `REDIS_HOST` | no | `redis` | Redis host |
 | `REDIS_PORT` | no | `6379` | Redis port |
 
@@ -141,6 +143,7 @@ Every tracked player has a supervisor with its own workers:
 | `SummonerWorker` | Detects game start and end, posts the live message |
 | `SummonerLivePollerWorker` | Asks the spectator API every 30 seconds |
 | `SummonerResultWorker` | Fetches the finished match and edits the message |
+| `SummonerHistoryWorker` | Checks the match history every minute and posts results the live alert missed |
 | `SummonerGametagWorker` | Refreshes the Riot ID every 12 hours |
 
 State is kept in Redis, so tracking continues after a restart, and messages still waiting for a result

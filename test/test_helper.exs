@@ -5,6 +5,10 @@ for app <- [:req, :redix, :hammer], do: {:ok, _} = Application.ensure_all_starte
 defmodule Tft_tracker.FakeHttp do
   @moduledoc "Req adapter answering with a function instead of the network."
   def use!(fun) do
+    # The rate limiter would otherwise count the requests of all tests together.
+    for host <- ["euw1", "europe"],
+        do: Hammer.delete_buckets("riot_api:#{:erlang.phash2("https://#{host}.api.riotgames.com")}")
+
     Application.put_env(:tft_tracker, :fake_http, fun)
     Application.put_env(:tft_tracker, :req_options, adapter: __MODULE__)
   end

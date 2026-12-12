@@ -298,6 +298,33 @@ defmodule Tft_tracker.RedisWorker do
     {:reply, games, state}
   end
 
+  def handle_call({:get_all_channels}, _from, state) do
+    channels =
+      for key <- Redix.command!(state.redix_pid, ["KEYS", "guild:*:channel"]),
+          channel = Redix.command!(state.redix_pid, ["GET", key]),
+          channel != nil,
+          do: channel
+
+    {:reply, channels, state}
+  end
+
+  # Match history state, see Summoner.MatchHistory.
+  def handle_call({:get_history, puuid}, _from, state) do
+    json = Redix.command!(state.redix_pid, ["GET", "summoner:#{puuid}:history"])
+    {:reply, json && Jason.decode!(json), state}
+  end
+
+  def handle_call({:put_history, puuid, history}, _from, state) do
+    Redix.command!(state.redix_pid, ["SET", "summoner:#{puuid}:history", Jason.encode!(history)])
+    {:reply, :ok, state}
+  end
+
+  # Games the live alert has delivered.
+  def handle_call({:reported?, puuid, game_id}, _from, state) do
+    found = Redix.command!(state.redix_pid, ["SISMEMBER", "summoner:#{puuid}:reported", game_id])
+    {:reply, found == 1, state}
+  end
+
   # Rank right after a game, known once the player's next game starts.
   def handle_call({:set_postgame_rank, puuid, game_id, rank_data}, _from, state) do
     key = "summoner:#{puuid}:game:#{game_id}:postgame_rank"
@@ -401,6 +428,8 @@ defmodule Tft_tracker.RedisWorker do
               ["DEL", "summoner:#{puuid}:id"],
               ["DEL", "summoner:#{puuid}:icon_id"],
               ["DEL", "summoner:#{puuid}:rank"],
+              ["DEL", "summoner:#{puuid}:history"],
+              ["DEL", "summoner:#{puuid}:reported"],
             ], timeout: @redis_timeout)
             Logger.info("Successfuly removed #{puuid} and related stuff from tracking database!")
 
@@ -732,7 +761,12 @@ defmodule Tft_tracker.RedisWorker do
   defp delete_game_message_ids(redix_pid, puuid, game_id) do
     Logger.debug("Deleting message IDs for game #{game_id} of summoner #{puuid}")
     try do
-      Redix.command!(redix_pid, ["DEL", "game:#{puuid}:#{game_id}:messages", "game:#{puuid}:#{game_id}:meta"], timeout: @redis_timeout)
+      # Marked before the game is closed, so the match history cannot post it again.
+      Redix.pipeline!(redix_pid, [
+        ["SADD", "summoner:#{puuid}:reported", game_id],
+        ["EXPIRE", "summoner:#{puuid}:reported", "86400"],
+        ["DEL", "game:#{puuid}:#{game_id}:messages", "game:#{puuid}:#{game_id}:meta"]
+      ], timeout: @redis_timeout)
     rescue
       e ->
         Logger.error("Exception deleting game message IDs: #{inspect(e)}")

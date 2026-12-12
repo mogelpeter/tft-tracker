@@ -48,6 +48,7 @@ defmodule Tft_tracker.SummonerWorker do
   def handle_info(:initialize_workers, state) do
     GenServer.cast(self(), :initialize_live_worker)
     GenServer.cast(self(), :initialize_gametag_worker)
+    GenServer.cast(self(), :initialize_history_worker)
     resume_pending_games(state)
     {:noreply, state}
   end
@@ -254,6 +255,21 @@ defmodule Tft_tracker.SummonerWorker do
         Logger.error("Failed to start GameTag worker for summoner: #{state.summoner_puuid} with reason: #{inspect(reason)}")
         {:noreply, state}
     end
+  end
+
+  def handle_cast(:initialize_history_worker, state) do
+    specs = %{
+      id: "summoner_history_#{state.summoner_puuid}",
+      start: {Tft_tracker.SummonerHistoryWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]},
+      restart: :transient
+    }
+
+    case DynamicSupervisor.start_child(state.supervisor_pid, specs) do
+      {:ok, _pid} -> :ok
+      {:error, reason} -> Logger.error("Failed to start history worker: #{inspect(reason)}")
+    end
+
+    {:noreply, state}
   end
 
   @impl true

@@ -173,7 +173,6 @@ defmodule Tft_tracker.Database.Protection do
   def validate_environment() do
     checks = [
       {:redis_connection, check_redis_connection()},
-      {:webhook_config, check_webhook_config()},
       {:environment, check_environment_safety()}
     ]
 
@@ -241,15 +240,6 @@ defmodule Tft_tracker.Database.Protection do
       _ -> {:error, "Redis connection error"}
     catch
       :exit, _ -> {:error, "Redis GenServer not responding"}
-    end
-  end
-
-  defp check_webhook_config() do
-    webhook_url = Application.get_env(:tft_tracker, :webhook_url)
-    if webhook_url && webhook_url != "" do
-      :ok
-    else
-      {:error, "Webhook URL not configured"}
     end
   end
 

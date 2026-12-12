@@ -177,7 +177,7 @@ defmodule Tft_tracker.Logging.WebhookLogger do
     if webhook_url && webhook_url != "" do
       send_webhook_with_retry(webhook_url, embeds, @retry_attempts)
     else
-      Logger.warning("Webhook URL not configured, skipping webhook notification")
+      Logger.debug("No webhook configured, skipping notification")
       {:error, "webhook_not_configured"}
     end
   end

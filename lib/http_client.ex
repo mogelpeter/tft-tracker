@@ -318,6 +318,23 @@ defmodule Tft_tracker.HttpClient do
     end
   end
 
+  @doc "Ids of the latest matches, newest first."
+  @spec get_match_ids(String.t(), Platforms.t()) :: {:ok, [String.t()]} | {:error, term()}
+  def get_match_ids(puuid, platform) do
+    req = create_request_client(Regions.endpoint(Platforms.region(platform)))
+
+    case make_api_request(req, "/tft/match/v1/matches/by-puuid/#{puuid}/ids?count=5") do
+      {:ok, %Response{status: status, body: ids}} when status in 200..299 and is_list(ids) ->
+        {:ok, ids}
+
+      {:ok, %Response{status: status}} ->
+        {:error, {:status, status}}
+
+      {:error, reason} ->
+        {:error, reason}
+    end
+  end
+
   @spec get_recent_match_set(String.t(), Platforms.t()) :: {:ok, integer()} | {:error, String.t()}
   def get_recent_match_set(puuid, platform) do
     region = Platforms.region(platform)

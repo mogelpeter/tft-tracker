@@ -49,15 +49,14 @@ defmodule Tft_tracker.Main do
           Logger.info("TFT Tracker application started successfully")
           Logger.notice("System ready to track summoners")
 
-          # Test webhook functionality
-          Tft_tracker.Database.Initialization.test_webhook()
+          Tft_tracker.StartupNotice.send_notice()
 
         {:error, reason} ->
           Logger.error("Failed to initialize database protection: #{reason}")
           # Still allow the application to start, but with warnings
       end
 
-      # Heartbeat every 30 minutes with webhook notification
+      # Heartbeat every 30 minutes, also to the optional webhook
       :timer.apply_interval(1_800_000, __MODULE__, :heartbeat, [])
     end)
     
