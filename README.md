@@ -20,7 +20,7 @@ Based on [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by Sailo
 - Live alerts for Ranked and Double Up games
 - Results also come from the match history, because Riot's TFT spectator API currently misses running
   games ([developer-relations#1195](https://github.com/RiotGames/developer-relations/issues/1195))
-- Results with placement, LP change, rank, gold, damage and Double Up partner
+- Results with placement, LP change, rank, level, gold and Double Up partner
 - Profile lookup for any player
 - Links to lolchess.gg
 - All Riot platforms from BR to TR
@@ -100,8 +100,7 @@ application they were added with, because Riot's player IDs differ between appli
 Variables set on the container take precedence over `.env`.
 
 The rank and loading icons in the messages are custom emojis of the original bot application. For your own
-bot, upload emojis to your application and replace the IDs in `lib/helpers/embed_constants.ex`,
-`lib/commands/track.ex` and `lib/commands/link.ex`.
+bot, upload emojis to your application and replace the IDs in `lib/tft_tracker/discord/emojis.ex`.
 
 ### Updating
 
@@ -140,34 +139,37 @@ Every tracked player has a supervisor with its own workers:
 
 | Worker | Task |
 |---|---|
-| `SummonerWorker` | Detects game start and end, posts the live message |
-| `SummonerLivePollerWorker` | Asks the spectator API every 30 seconds |
-| `SummonerResultWorker` | Fetches the finished match and edits the message |
-| `SummonerHistoryWorker` | Checks the match history every minute and posts results the live alert missed |
-| `SummonerGametagWorker` | Refreshes the Riot ID every 12 hours |
+| `HistoryWorker` | Checks the match history every minute and posts results the live alert missed |
+| `LiveWorker` | Asks the spectator API every 30 seconds and posts the live message |
+| `ResultWorker` | One per announced game: waits for the finished match and edits the message |
+| `ProfileWorker` | Refreshes Riot ID and icon every 12 hours |
 
 State is kept in Redis, so tracking continues after a restart, and messages still waiting for a result
 are completed. A player who is eliminated and queues again gets a second message; each one is edited with
-the result of its own game.
+the result of its own game. A failed check (Riot, Redis or Discord not reachable) is repeated in the next
+round, and a result counts as posted only once Discord has accepted it.
 
 ```
-lib/
-  commands/     slash commands
-  core/         Discord events and command registration
-  summoner/     per-player workers
-  summoners/    starting and stopping players
-  embeds/       Discord messages
-  types/        platforms, regions, queues, ranks
+lib/tft_tracker/
+  application.ex   what is started, in which order
+  store.ex         everything kept in Redis, with a list of the keys
+  tracking.ex      starting and stopping players
+  tracking/        the workers of a player
+  riot/            Riot API client, request limits, matches, ranks, platforms, queues
+  discord/         events, sending messages, permissions
+    commands/      one file per slash command
+    embeds/        how messages look
 ```
 
 ## Troubleshooting
 
 | Symptom | Cause and fix |
 |---|---|
-| `Riot API error 401` or `403` | The API key is wrong or expired |
+| `Riot API status 401` or `403` | The API key is wrong or expired |
 | `Exception decrypting` | A PUUID was stored with a different API key; track the player again |
-| `READONLY You can't write against a read only replica` | `REDIS_HOST` points to a replica; use the master |
-| No alerts | Run `/set_channel` and check the bot's permissions in that channel |
+| `Redis cannot be written to` | `REDIS_HOST` points to a replica; use the master |
+| No alerts | Run `/set_channel`; it posts a test message and tells you if permissions are missing |
+| No live message, only results | Riot's spectator API does not report running TFT games at the moment, see [Features](#features). Results arrive a minute or two after the whole game is over |
 | Commands are missing | Check the invite scopes and look for `Failed to register commands` in the logs |
 
 `docker compose run --rm tft_tracker mix run --no-start validate_environment.exs` checks the configuration

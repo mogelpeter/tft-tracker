@@ -43,8 +43,7 @@ sleep 5
 docker compose ps
 
 echo "Step 7: Following logs (press Ctrl+C to stop)..."
-echo "Look for these success messages:"
-echo "  - 'Redis connection established and validated successfully'"
-echo "  - 'TFT Tracker application started successfully'"
+echo "Look for this success message:"
+echo "  - 'TFT Tracker started, tracking'"
 echo ""
 docker compose logs -f tft_tracker

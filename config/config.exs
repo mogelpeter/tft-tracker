@@ -8,12 +8,12 @@ config :hammer,
 
 config :logger,
   handle_otp_reports: true,
-  handle_sasl_reports: true
+  # Would log every started process.
+  handle_sasl_reports: false
 
 config :logger, :default_formatter,
   format: "$time $metadata[$level] $message\n",
   metadata: [:module, :summoner, :function, :line],
   colors: [enabled: true, debug: :cyan, info: :green, warning: :yellow, error: :red]
 
-config :logger, :default_handler,
-  level: :info
+config :logger, :default_handler, level: :info

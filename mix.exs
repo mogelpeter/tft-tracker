@@ -1,4 +1,4 @@
-defmodule Tft_tracker.MixProject do
+defmodule TftTracker.MixProject do
   use Mix.Project
 
   def project do
@@ -16,7 +16,7 @@ defmodule Tft_tracker.MixProject do
   def application do
     [
       extra_applications: [:logger],
-      mod: {Tft_tracker.Main, []}
+      mod: {TftTracker.Application, []}
     ]
   end
 
@@ -24,12 +24,11 @@ defmodule Tft_tracker.MixProject do
   defp deps do
     [
       {:dotenvy, "~> 0.8.0"},
+      {:jason, "~> 1.4"},
       {:redix, "~> 1.1"},
       {:req, "~> 0.6"},
       {:nostrum, "~> 0.9.1"},
-      {:nosedrum, git: "https://github.com/jchristgit/nosedrum"},
-      {:hammer, "~> 6.1"},
-      {:retry, "~> 0.18"}
+      {:hammer, "~> 6.1"}
     ]
   end
 end
