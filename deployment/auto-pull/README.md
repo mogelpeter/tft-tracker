@@ -4,13 +4,13 @@ This system automatically monitors your GitHub repository for new commits and up
 
 ## Features
 
-- 🔄 **Automatic monitoring** - Continuously checks for new commits
-- 🐳 **Docker integration** - Stops, rebuilds, and restarts your container
-- 🔑 **SSH key support** - Uses your existing GitHub SSH key
-- 🚫 **No root required** - Runs as regular user with docker group access
-- 📝 **Comprehensive logging** - All actions are logged with timestamps
-- 🔄 **Retry mechanism** - Automatically retries failed operations
-- ⚙️ **Configurable** - Easy to customize for your setup
+- **Automatic monitoring** - Continuously checks for new commits
+- **Docker integration** - Stops, rebuilds, and restarts your container
+- **SSH key support** - Uses your existing GitHub SSH key
+- **No root required** - Runs as regular user with docker group access
+- **Comprehensive logging** - All actions are logged with timestamps
+- **Retry mechanism** - Automatically retries failed operations
+- **Configurable** - Easy to customize for your setup
 
 ## Quick Setup
 
@@ -123,11 +123,11 @@ To run automatically on system startup:
 
 ## Security Features
 
-- ✅ Refuses to run as root
-- ✅ Uses SSH keys (no passwords stored)
-- ✅ No sudo required during operation
-- ✅ Limited file system access
-- ✅ Process isolation
+- Refuses to run as root
+- Uses SSH keys (no passwords stored)
+- No sudo required during operation
+- Limited file system access
+- Process isolation
 
 ## Logging
 
@@ -244,5 +244,3 @@ The script includes comprehensive error messages and logging. If you encounter i
 5. **Docker rebuilds** the image with new code using `docker compose`
 6. **Container starts** with the updated code
 7. **Success logged** and monitoring continues
-
-This provides a fully automated CI/CD pipeline for your personal projects!
