@@ -9,8 +9,7 @@ defmodule Tft_tracker.RedisWorkerTest do
   @puuid "test-puuid-0123456789"
 
   setup do
-    start_supervised!(RedisWorker)
-    Redix.command!(:redix, ["FLUSHDB"])
+    Tft_tracker.TestRedis.start!()
     :ok
   end
 

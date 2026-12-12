@@ -11,9 +11,7 @@ defmodule Tft_tracker.HttpClientTest do
   end
 
   # Replaces the network with a function returning the response for a request.
-  defp stub(fun) do
-    Application.put_env(:tft_tracker, :req_options, adapter: fn req -> {req, fun.(req)} end)
-  end
+  defp stub(fun), do: Tft_tracker.FakeHttp.use!(fun)
 
   defp response(status, body \\ %{}, headers \\ []),
     do: Req.Response.new(status: status, body: body, headers: headers)

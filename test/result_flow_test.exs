@@ -34,20 +34,16 @@ defmodule Tft_tracker.ResultFlowTest do
 
   setup do
     Process.register(self(), :flow_test)
-    start_supervised!(RedisWorker)
+    Tft_tracker.TestRedis.start!()
     start_supervised!({Tft_tracker.Monitoring.MetricsCollector, []})
     start_supervised!({CircuitBreaker, [name: CircuitBreaker]})
     supervisor = start_supervised!({DynamicSupervisor, strategy: :one_for_one})
-    Redix.command!(:redix, ["FLUSHDB"])
-
     finished = :ets.new(:finished_matches, [:public])
 
     Application.put_env(:tft_tracker, :discord_api, FakeDiscord)
     Application.put_env(:tft_tracker, :result_poll_interval, 50)
 
-    Application.put_env(:tft_tracker, :req_options,
-      adapter: fn req -> {req, riot(req.url.path, finished)} end
-    )
+    Tft_tracker.FakeHttp.use!(fn req -> riot(req.url.path, finished) end)
 
     on_exit(fn ->
       for key <- [:discord_api, :result_poll_interval, :req_options, :fail_edits],
