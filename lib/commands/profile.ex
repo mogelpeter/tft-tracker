@@ -49,32 +49,6 @@ defmodule Tft_tracker.Commands.Profile do
     end
   end
 
-  def show_summoner_profile(interaction, puuid) do
-    try do
-      game_tag = HttpClient.get_gametag_from_puuid(puuid)
-      platform = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_platform, puuid})
-
-      if game_tag && platform do
-        platform_atom = String.to_atom(platform)
-        icon_id = case HttpClient.get_summoner_from_puuid(puuid, platform_atom) do
-          {:ok, data} -> data["profileIconId"]
-          _ -> "29"
-        end
-        rank_data = get_rank_data(puuid, platform_atom, "solo")
-        embed = create_profile_embed(game_tag.game_name, game_tag.tag_line, platform, icon_id, rank_data, "solo")
-        Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
-      else
-        embed = create_error_embed("Could not find summoner data.")
-        Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
-      end
-    rescue
-      e ->
-        Logger.error("Error in show_summoner_profile: #{inspect(e)}")
-        embed = create_error_embed("An error occurred while retrieving the profile.")
-        Api.edit_interaction_response(interaction.token, %{embeds: [embed]})
-    end
-  end
-
   # Process profile retrieval asynchronously
   defp process_profile_async(interaction, game_name, tag_line, region, queue_type) do
     # Short delay for initial response
@@ -155,27 +129,21 @@ defmodule Tft_tracker.Commands.Profile do
     end
   end
 
-  # Convert region string to platform atom
-  defp region_to_platform(region) do
-    case String.downcase(region) do
-      "na" -> :na1
-      "euw" -> :euw1
-      "eune" -> :eun1
-      "kr" -> :kr
-      "jp" -> :jp1
-      "br" -> :br1
-      "la1" -> :la1
-      "la2" -> :la2
-      "oc" -> :oc1
-      "tr" -> :tr1
-      "ru" -> :ru1
-      # Handle full platform names
-      "na1" -> :na1
-      "euw1" -> :euw1
-      "eun1" -> :eun1
-      _ -> :euw1 # Default fallback
-    end
-  end
+  # Convert a region choice (e.g. "eune") to the platform atom
+  @platforms %{
+    "na" => :na1,
+    "euw" => :euw1,
+    "eune" => :eun1,
+    "kr" => :kr,
+    "jp" => :jp1,
+    "br" => :br1,
+    "la1" => :la1,
+    "la2" => :la2,
+    "oc" => :oc1,
+    "tr" => :tr1,
+    "ru" => :ru
+  }
+  defp region_to_platform(region), do: Map.fetch!(@platforms, String.downcase(region))
 
   # Create loading embed
   defp create_loading_embed(name, tag, region) do

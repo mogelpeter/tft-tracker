@@ -1,10 +1,8 @@
 defmodule Tft_tracker.Commands.Trackedlist do
-  require Logger
   @behaviour Nosedrum.ApplicationCommand
   
   import Nostrum.Struct.Embed
   alias Tft_tracker.Helpers.DiscordHelpers
-  alias Nostrum.Api
 
   @impl true
   def description(), do: "Display all tracked summoners on this server (Admin only)"
@@ -53,13 +51,7 @@ defmodule Tft_tracker.Commands.Trackedlist do
         # Get PUUID of owner
         owner_id = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_owner, puuid, guild_id})
         
-        # Get username if possible
-        owner_name = case Api.get_user(String.to_integer(owner_id)) do
-          {:ok, user} -> "#{user.username}"
-          _ -> owner_id  # Fallback to ID if user not found
-        end
-        
-        [{puuid, name, tag, platform, owner_id, owner_name} | acc]
+        [{puuid, name, tag, platform, owner_id} | acc]
       else
         acc
       end
@@ -73,35 +65,31 @@ defmodule Tft_tracker.Commands.Trackedlist do
     description = if Enum.empty?(tracked_summoners) do
       "No summoners are being tracked on this server."
     else
-      # Sort by users
-      summoners_by_user = Enum.group_by(tracked_summoners, fn {_, _, _, _, owner_id, _} -> owner_id end)
-      
-      # Format information about each user and their summoners
-      users_text = Enum.map_join(summoners_by_user, "\n\n", fn {owner_id, summoners} ->
-        # Use username of first summoner (all have same owner)
-        {_, _, _, _, _, owner_name} = List.first(summoners)
-        
-        # Format summoners for this user
-        summoners_text = Enum.map_join(summoners, "\n", fn {puuid, name, tag, platform, _, _} ->
-          "• **#{name}##{tag}** (#{String.upcase(platform)}) - `/untrack summoner:#{puuid}`"
+      users_text =
+        tracked_summoners
+        |> Enum.group_by(fn {_, _, _, _, owner_id} -> owner_id end)
+        |> Enum.map_join("\n\n", fn {owner_id, summoners} ->
+          summoners_text =
+            Enum.map_join(summoners, "\n", fn {_puuid, name, tag, platform, _} ->
+              "• **#{name}##{tag}** (#{String.upcase(platform)})"
+            end)
+
+          "<@#{owner_id}>:\n#{summoners_text}"
         end)
-        
-        # Information about user and their summoners
-        "<@#{owner_id}> (#{owner_name}):\n#{summoners_text}"
-      end)
-      
-      """
+
+      # Discord rejects descriptions above 4096 characters.
+      String.slice("""
       **Tracked summoners on this server:**
-      
+
       #{users_text}
-      
-      To remove a summoner, copy the corresponding command from the list.
-      """
+
+      To remove one, use `/untrack` and pick it from the suggestions.
+      """, 0, 4096)
     end
-    
+
     # Number of tracked summoners and users
     unique_users = tracked_summoners 
-      |> Enum.map(fn {_, _, _, _, owner_id, _} -> owner_id end) 
+      |> Enum.map(fn {_, _, _, _, owner_id} -> owner_id end) 
       |> Enum.uniq() 
       |> length()
     

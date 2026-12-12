@@ -1,5 +1,4 @@
 defmodule Tft_tracker.Commands.Addadmin do
-  require Logger
   @behaviour Nosedrum.ApplicationCommand
 
   import Nostrum.Struct.Embed

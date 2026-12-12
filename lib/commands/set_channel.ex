@@ -6,10 +6,23 @@ defmodule Tft_tracker.Commands.SetChannel do
   alias Tft_tracker.Helpers.DiscordHelpers
   
   @impl true
-  def description(), do: "Set the current channel as the bot's alert posting channel."
+  def description(), do: "Set the channel for the bot's alerts (Admin only)"
 
   @impl true
   def command(interaction) do
+    if DiscordHelpers.has_admin_permission?(interaction) do
+      set_channel(interaction)
+    else
+      embed = %Nostrum.Struct.Embed{}
+        |> put_title("No permission")
+        |> put_description("You need Administrator permissions to use this command.")
+        |> put_color(DiscordHelpers.error_color())
+
+      [embeds: [embed], ephemeral: true]
+    end
+  end
+
+  defp set_channel(interaction) do
     channel_id = interaction.data.options
       |> Enum.find(&(&1.name == "channel"))
       |> then(& &1.value)

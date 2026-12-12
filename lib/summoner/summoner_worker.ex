@@ -64,7 +64,7 @@ defmodule Tft_tracker.SummonerWorker do
       poller_child_specs = %{
         id: "poller_results_#{state.summoner_puuid}_#{state.live_game_data.game_id}",
         start: {Tft_tracker.SummonerResultWorker, :start_link, [[summoner_puuid: state[:summoner_puuid], game_id: state.live_game_data.game_id, icon_id: state.live_game_data.icon_id, queue_id: state.live_game_data.queue_id]]},
-        restart: :temporary
+        restart: :transient
       }
 
       case DynamicSupervisor.start_child(state.supervisor_pid, poller_child_specs) do
@@ -80,7 +80,9 @@ defmodule Tft_tracker.SummonerWorker do
 
     if should_send_in_game_notification do
       # Prüfe vorher, ob der Summoner noch in der Datenbank existiert
-      if summoner_still_exists?(state.summoner_puuid) do
+      # Stored message ids mean this game was announced before (bot restart).
+      if summoner_still_exists?(state.summoner_puuid) and
+           not already_announced?(state.summoner_puuid, new_game_data.game_id) do
         alias Tft_tracker.Logging.StructuredLogger
 
         context = StructuredLogger.create_context(
@@ -221,7 +223,7 @@ defmodule Tft_tracker.SummonerWorker do
     gametag_child_specs = %{
       id: "summoner_gametag_#{state.summoner_puuid}",
       start: {Tft_tracker.SummonerGametagWorker, :start_link, [[worker_pid: self(), summoner_puuid: state.summoner_puuid]]},
-      restart: :temporary
+      restart: :transient
     }
     
     case DynamicSupervisor.start_child(state.supervisor_pid, gametag_child_specs) do
@@ -323,6 +325,10 @@ defmodule Tft_tracker.SummonerWorker do
       true ->
         false
     end
+  end
+
+  defp already_announced?(puuid, game_id) do
+    GenServer.call(Tft_tracker.RedisWorker, {:get_game_message_ids, puuid, game_id}, 10000) != []
   end
 
   # Hilfsfunktion, um zu prüfen, ob ein Summoner noch existiert

@@ -30,34 +30,19 @@ defmodule Tft_tracker.Consumer.Ready do
     :ok = Api.update_status(:online, "Teamfight Tactics")
   end
 
-  # Guild commands propagate instantly (vs global commands' ~1h delay).
-  # Only overwrites when command set has changed to avoid rate limits.
+  # Guild commands propagate instantly (vs global commands' ~1h delay). Always
+  # overwritten, so changed options and choices reach Discord too.
   defp register_guild_commands(guilds) do
     desired = build_command_list()
-    desired_names = desired |> Enum.map(& &1[:name]) |> Enum.sort()
 
     Enum.each(guilds, fn guild ->
-      needs_update =
-        case Api.get_guild_application_commands(guild.id) do
-          {:ok, existing} ->
-            existing_names = existing |> Enum.map(& &1.name) |> Enum.sort()
-            existing_names != desired_names
-          {:error, e} ->
-            Logger.warning("Could not fetch commands for guild #{guild.id}, will overwrite: #{inspect(e)}")
-            true
-        end
+      case Api.bulk_overwrite_guild_application_commands(guild.id, desired) do
+        {:ok, _} ->
+          Logger.info("Registered #{length(desired)} commands in guild #{guild.id}")
 
-      if needs_update do
-        case Api.bulk_overwrite_guild_application_commands(guild.id, desired) do
-          {:ok, _} ->
-            Logger.info("Registered #{length(desired)} commands in guild #{guild.id}")
-          {:error, e} ->
-            Logger.error("Failed to register commands in guild #{guild.id}: #{inspect(e)}")
-        end
-      else
-        Logger.info("Commands up to date in guild #{guild.id}, skipping overwrite")
+        {:error, e} ->
+          Logger.error("Failed to register commands in guild #{guild.id}: #{inspect(e)}")
       end
-
     end)
   end
 

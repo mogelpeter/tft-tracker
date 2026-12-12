@@ -5,7 +5,6 @@ defmodule Tft_tracker.Monitoring.MetricsCollector do
   """
 
   use GenServer
-  require Logger
   alias Tft_tracker.Logging.StructuredLogger
 
   defstruct [
@@ -83,7 +82,7 @@ defmodule Tft_tracker.Monitoring.MetricsCollector do
 
   @impl true
   def handle_cast({:api_call, api_name, endpoint, duration_ms, status}, state) do
-    key = {api_name, endpoint}
+    key = {api_name, route(endpoint)}
 
     api_stats = Map.get(state.api_calls, key, %{
       total_calls: 0,
@@ -227,14 +226,14 @@ defmodule Tft_tracker.Monitoring.MetricsCollector do
 
   # Private functions
 
+  # Group by route, not by URL: ids in the path would grow the map without bound.
+  defp route(url), do: url |> String.split("/") |> Enum.take(4) |> Enum.join("/")
+
   defp calculate_health_status(state) do
     issues = []
 
     # Check for high error rates
     issues = check_error_rates(state.api_calls, issues)
-
-    # Check worker counts
-    issues = check_worker_health(state.worker_counts, issues)
 
     # Check memory usage
     issues = check_memory_usage(issues)
@@ -263,21 +262,6 @@ defmodule Tft_tracker.Monitoring.MetricsCollector do
         type: :high_error_rate,
         severity: :warning,
         description: "High error rate detected in #{length(high_error_apis)} API endpoints"
-      }
-      [issue | issues]
-    else
-      issues
-    end
-  end
-
-  defp check_worker_health(worker_counts, issues) do
-    total_workers = Enum.sum(Map.values(worker_counts))
-
-    if total_workers == 0 do
-      issue = %{
-        type: :no_workers,
-        severity: :critical,
-        description: "No workers are running"
       }
       [issue | issues]
     else

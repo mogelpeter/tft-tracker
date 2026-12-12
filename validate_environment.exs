@@ -1,10 +1,19 @@
 #!/usr/bin/env elixir
 
 # TFT Tracker Environment Validation Script
-# Run this script to validate your environment before starting the bot
+# Run this script to validate your environment before starting the bot:
+#   mix run --no-start validate_environment.exs
+
+{:ok, _} = Application.ensure_all_started(:redix)
 
 defmodule EnvironmentValidator do
-  @required_vars ["DISCORD_BOT_TOKEN", "RIOT_API_KEY", "BOT_OWNER_ID", "REDIS_HOST", "REDIS_PORT"]
+  # Same sources as config/runtime.exs: .env, overridden by the process environment.
+  defp env(name, default \\ nil) do
+    Dotenvy.source!([".env", System.get_env()], side_effect: fn _ -> :ok end)
+    |> Map.get(name, default)
+  end
+
+  @required_vars ["DISCORD_BOT_TOKEN", "RIOT_API_KEY"]
 
   def validate_all do
     IO.puts("\n🔍 TFT Tracker Environment Validation")
@@ -21,7 +30,7 @@ defmodule EnvironmentValidator do
         :ok
       {:error, reason} ->
         IO.puts("\n❌ Validation failed: #{reason}")
-        IO.puts("\n📖 See DEPLOYMENT_TROUBLESHOOTING.md for solutions")
+        IO.puts("\nSee the Troubleshooting section of README.md")
         {:error, reason}
     end
   end
@@ -31,7 +40,7 @@ defmodule EnvironmentValidator do
 
     missing_vars = @required_vars
     |> Enum.filter(fn var ->
-      case System.get_env(var) do
+      case env(var) do
         nil -> true
         "" -> true
         _ -> false
@@ -51,11 +60,11 @@ defmodule EnvironmentValidator do
   defp validate_redis_connection do
     IO.puts("\n2️⃣ Checking Redis connection...")
 
-    host = System.get_env("REDIS_HOST")
-    port = System.get_env("REDIS_PORT", "6379") |> String.to_integer()
+    host = env("REDIS_HOST", "redis")
+    port = env("REDIS_PORT", "6379") |> String.to_integer()
 
     try do
-      case Redix.start_link(host: host, port: port, timeout: 5000) do
+      case Redix.start_link(host: host, port: port, timeout: 5000, sync_connect: true, exit_on_disconnection: false) do
         {:ok, conn} ->
           validate_redis_operations(conn)
         {:error, reason} ->
@@ -94,10 +103,10 @@ defmodule EnvironmentValidator do
         Redix.command(conn, ["DEL", test_key])
         Redix.stop(conn)
         :ok
-      {:error, %Redix.Error{message: message}} when message =~ "READONLY" ->
+      {:error, %Redix.Error{message: "READONLY" <> _}} ->
         IO.puts("   ❌ Redis is READ-ONLY! This will prevent the bot from working.")
         IO.puts("   📝 Solution: Update REDIS_HOST to point to the master Redis instance")
-        IO.puts("   🔗 Current REDIS_HOST: #{System.get_env("REDIS_HOST")}")
+        IO.puts("   🔗 Current REDIS_HOST: #{env("REDIS_HOST")}")
         Redix.stop(conn)
         {:error, "Redis is read-only"}
       {:error, reason} ->
@@ -106,16 +115,6 @@ defmodule EnvironmentValidator do
         {:error, "Redis write permissions failed"}
     end
   end
-end
-
-# Add Redix dependency check
-try do
-  # Try to use Redix
-  Code.ensure_loaded?(Redix)
-rescue
-  _ ->
-    IO.puts("❌ Redix dependency not available. Run this from the application directory with: mix run validate_environment.exs")
-    System.halt(1)
 end
 
 # Run validation

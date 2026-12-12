@@ -25,22 +25,24 @@ defmodule Tft_tracker.Database.Protection do
     Logger.info("Database protection: Validating summoner unregistration", metadata)
 
     # Log the operation to webhook for audit trail
-    WebhookLogger.send_database_alert(
-      "SUMMONER_UNREGISTER",
-      "User #{user_id} requesting to unregister summoner #{puuid} from guild #{guild_id}",
-      metadata
-    )
+    async(fn ->
+      WebhookLogger.send_database_alert(
+        "SUMMONER_UNREGISTER",
+        "User #{user_id} requesting to unregister summoner #{puuid} from guild #{guild_id}",
+        metadata
+      )
+    end)
 
     # Add validation rules here
     cond do
       String.length(puuid) < 10 ->
         reason = "Invalid PUUID format - too short"
-        WebhookLogger.send_protection_alert("SUMMONER_UNREGISTER", reason, metadata)
+        async(fn -> WebhookLogger.send_protection_alert("SUMMONER_UNREGISTER", reason, metadata) end)
         {:error, reason}
 
       String.length(guild_id) < 10 ->
         reason = "Invalid guild ID format"
-        WebhookLogger.send_protection_alert("SUMMONER_UNREGISTER", reason, metadata)
+        async(fn -> WebhookLogger.send_protection_alert("SUMMONER_UNREGISTER", reason, metadata) end)
         {:error, reason}
 
       true ->
@@ -103,7 +105,7 @@ defmodule Tft_tracker.Database.Protection do
     error_message = "Database error in #{operation}: #{format_error(error)}"
 
     Logger.error(error_message, enhanced_metadata)
-    WebhookLogger.send_error(error_message, enhanced_metadata)
+    async(fn -> WebhookLogger.send_error(error_message, enhanced_metadata) end)
 
     :ok
   end
@@ -123,11 +125,13 @@ defmodule Tft_tracker.Database.Protection do
 
     # Only send webhook for critical operations
     if critical_operation?(operation) do
-      WebhookLogger.send_database_alert(
-        operation,
-        "Operation completed successfully",
-        enhanced_metadata
-      )
+      async(fn ->
+        WebhookLogger.send_database_alert(
+          operation,
+          "Operation completed successfully",
+          enhanced_metadata
+        )
+      end)
     end
 
     :ok
@@ -191,6 +195,8 @@ defmodule Tft_tracker.Database.Protection do
   end
 
   # Private helper functions
+
+  defp async(fun), do: Task.start(fun)
 
   defp error_type(error) when is_atom(error), do: error
   defp error_type(error) when is_binary(error), do: "string_error"

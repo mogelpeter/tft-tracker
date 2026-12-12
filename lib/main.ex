@@ -71,7 +71,7 @@ defmodule Tft_tracker.Main do
       Tft_tracker.Logging.WebhookLogger.send_info(
         "💓 System heartbeat - TFT Tracker is running normally",
         %{
-          uptime_seconds: :erlang.system_time(:second),
+          uptime_seconds: div(elem(:erlang.statistics(:wall_clock), 0), 1000),
           node: node(),
           memory_mb: :erlang.memory(:total) |> div(1024 * 1024)
         }

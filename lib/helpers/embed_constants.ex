@@ -3,6 +3,8 @@ defmodule Tft_tracker.Helpers.EmbedConstants do
   Constants used across embed modules for TFT tracking.
   """
 
+  alias Tft_tracker.Types.Platforms
+
   # DDragon version fallback — overridden at runtime by auto-detection on startup
   @ddragon_version_fallback "15.1.1"
   @lolchess_profile_url "https://lolchess.gg/profile"
@@ -59,11 +61,11 @@ defmodule Tft_tracker.Helpers.EmbedConstants do
   def rank_emojis(), do: @rank_emojis
 
   @doc """
-  Convert platform to lolchess.gg format (removes numeric suffix).
+  Convert a platform (e.g. :eun1) to the region name lolchess.gg uses ("eune").
   """
   def get_lolchess_platform(platform) do
-    platform_str = to_string(platform)
-    Regex.replace(~r/\d+$/, platform_str, "")
+    platform = if is_binary(platform), do: String.to_existing_atom(platform), else: platform
+    platform |> Platforms.tft_tracker_website_platform() |> String.downcase()
   end
 
   @doc """

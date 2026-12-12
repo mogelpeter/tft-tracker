@@ -77,6 +77,9 @@ defmodule Tft_tracker.Commands.Track do
             Api.edit_interaction_response(interaction.token, %{embeds: [fail_embed]})
         end
         
+      {:error, reason} ->
+        Api.edit_interaction_response(interaction.token, %{embeds: [create_error_embed(reason)]})
+
       :no_summoner_found ->
         # Summoner not found, update response
         Logger.info("Summoner #{game_name}##{tag_line} not found on platform #{platform}")
@@ -192,7 +195,7 @@ defmodule Tft_tracker.Commands.Track do
           %{name: "NA", value: :na1},
           %{name: "OCE", value: :oc1},
           %{name: "TR", value: :tr1},
-          %{name: "RU", value: :ru1}
+          %{name: "RU", value: :ru}
         ]
       }
     ]

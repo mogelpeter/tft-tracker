@@ -1,37 +1,34 @@
 services:
   tft_tracker:
-    build:
-      context: .
-      args:
-        BUILD_DATE: "${BUILD_DATE:-$(date)}"
-        GIT_COMMIT: "${GIT_COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || echo 'unknown')}"
-    tty: true
-    stdin_open: true
+    build: .
     container_name: tft_tracker_bot
-    command: iex -S mix
     depends_on:
-      - redis
+      redis:
+        condition: service_healthy
     environment:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       TZ: Europe/Berlin
-    # Only mount specific files needed at runtime, not the entire directory
     volumes:
-      - ./.env:/app/.env:ro  # Environment variables
+      - ./.env:/app/.env:ro
     networks:
       - tft_tracker_network
     restart: unless-stopped
 
   redis:
-    image: redis:latest
+    image: redis:8
     container_name: tft_tracker_redis
-    ports:
-      - "6379:6379"
+    # Not published: Redis has no password, only the bot needs to reach it.
     environment:
       TZ: Europe/Berlin
     volumes:
       - redis_data:/data
     command: redis-server --appendonly yes --appendfsync everysec --save 60 1000
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     networks:
       - tft_tracker_network
     restart: unless-stopped

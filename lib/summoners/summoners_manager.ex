@@ -64,6 +64,12 @@ defmodule Tft_tracker.SummonersManager do
     {:noreply, state}
   end
 
+  @impl true
+  def handle_cast({:stop_summoner, puuid}, state) do
+    stop_summoner(puuid)
+    {:noreply, state}
+  end
+
   # Manual trigger for restarting summoners (useful for debugging/recovery)
   @impl true
   def handle_cast(:restart_all_summoners, state) do
@@ -137,12 +143,6 @@ defmodule Tft_tracker.SummonersManager do
     {:reply, result, state}
   end
 
-  @impl true
-  def handle_call({:stop_summoner, puuid}, _from, state) do
-    result = stop_summoner(puuid)
-    {:reply, result, state}
-  end
-
   defp start_summoner(puuid, specs) do
     case DynamicSupervisor.start_child(Tft_tracker.SummonersSupervisor, specs) do
       {:ok, child} ->
@@ -211,8 +211,8 @@ defmodule Tft_tracker.SummonersManager do
           }
           start_summoner(puuid, specs)
           
-        :error ->
-          {:error, "Failed to register summoner in database"}
+        {:error, reason} ->
+          {:error, reason}
       end
     rescue
       e ->

@@ -2,7 +2,6 @@ defmodule Tft_tracker.Helpers.DiscordHelpers do
   @moduledoc """
   Common Discord-related helper functions shared across command modules.
   """
-  require Logger
   import Bitwise
   alias Nostrum.Api
 
@@ -16,13 +15,10 @@ defmodule Tft_tracker.Helpers.DiscordHelpers do
   """
   @spec get_bot_avatar_url() :: String.t() | nil
   def get_bot_avatar_url() do
-    case Api.get_current_user() do
-      {:ok, user} ->
-        avatar_hash = user.avatar
-        user_id = user.id
-        "https://cdn.discordapp.com/avatars/#{user_id}/#{avatar_hash}.png"
-      _ ->
-        nil
+    # Cached user: a REST call per embed would eat into Discord's 3 second reply window.
+    case Nostrum.Cache.Me.get() do
+      nil -> nil
+      user -> Nostrum.Struct.User.avatar_url(user, "png")
     end
   end
 

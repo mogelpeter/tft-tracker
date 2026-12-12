@@ -26,6 +26,7 @@ defmodule Tft_tracker.CircuitBreaker do
     GenServer.start_link(__MODULE__, opts, name: name)
   end
 
+  @impl true
   def init(opts) do
     state = %__MODULE__{
       failure_threshold: Keyword.get(opts, :failure_threshold, @default_failure_threshold),
@@ -38,33 +39,47 @@ defmodule Tft_tracker.CircuitBreaker do
   @doc """
   Execute a function with circuit breaker protection.
   Returns {:error, :circuit_open} if circuit is open.
+
+  The function runs in the calling process, so slow requests (retries, rate limit
+  waits) neither block other callers nor run into the GenServer call timeout.
   """
   def call(circuit_breaker \\ __MODULE__, fun) when is_function(fun, 0) do
-    GenServer.call(circuit_breaker, {:call, fun})
+    case GenServer.call(circuit_breaker, :acquire) do
+      :ok ->
+        result = run(fun)
+        GenServer.cast(circuit_breaker, {:report, match?({:ok, _}, result)})
+        result
+
+      :open ->
+        {:error, :circuit_open}
+    end
   end
 
-  def handle_call({:call, fun}, _from, state) do
-    case state.state do
-      :open ->
-        if should_attempt_reset?(state) do
-          # Try to reset to half-open
-          new_state = %{state | state: :half_open, half_open_requests: 0}
-          execute_with_circuit_breaker(fun, new_state)
-        else
-          {:reply, {:error, :circuit_open}, state}
-        end
+  defp run(fun) do
+    fun.()
+  rescue
+    error ->
+      Logger.warning("Circuit breaker rescued error: #{inspect(error)}")
+      {:error, :function_failed}
+  catch
+    kind, reason ->
+      Logger.warning("Circuit breaker caught #{kind}: #{inspect(reason)}")
+      {:error, :function_failed}
+  end
 
-      :half_open ->
-        if state.half_open_requests < state.max_half_open_requests do
-          new_state = %{state | half_open_requests: state.half_open_requests + 1}
-          execute_with_circuit_breaker(fun, new_state)
-        else
-          {:reply, {:error, :circuit_open}, state}
-        end
+  @impl true
+  def handle_call(:acquire, _from, %{state: :closed} = state), do: {:reply, :ok, state}
 
-      :closed ->
-        execute_with_circuit_breaker(fun, state)
-    end
+  def handle_call(:acquire, _from, %{state: :open} = state) do
+    if should_attempt_reset?(state),
+      do: {:reply, :ok, %{state | state: :half_open, half_open_requests: 1}},
+      else: {:reply, :open, state}
+  end
+
+  def handle_call(:acquire, _from, %{state: :half_open} = state) do
+    if state.half_open_requests < state.max_half_open_requests,
+      do: {:reply, :ok, %{state | half_open_requests: state.half_open_requests + 1}},
+      else: {:reply, :open, state}
   end
 
   def handle_call(:get_state, _from, state) do
@@ -77,29 +92,11 @@ defmodule Tft_tracker.CircuitBreaker do
     {:reply, status, state}
   end
 
-  defp execute_with_circuit_breaker(fun, state) do
-    try do
-      result = fun.()
-      new_state = case result do
-        {:ok, _} ->
-          case state.state do
-            :half_open -> %{state | state: :closed, failure_count: 0, half_open_requests: 0}
-            _ -> %{state | failure_count: 0}
-          end
-        {:error, _} ->
-          handle_failure(state)
-      end
-      {:reply, result, new_state}
-    rescue
-      error ->
-        Logger.warning("Circuit breaker rescued error: #{inspect(error)}")
-        {:reply, {:error, :function_failed}, handle_failure(state)}
-    catch
-      kind, reason ->
-        Logger.warning("Circuit breaker caught #{kind}: #{inspect(reason)}")
-        {:reply, {:error, :function_failed}, handle_failure(state)}
-    end
-  end
+  @impl true
+  def handle_cast({:report, true}, state),
+    do: {:noreply, %{state | state: :closed, failure_count: 0, half_open_requests: 0}}
+
+  def handle_cast({:report, false}, state), do: {:noreply, handle_failure(state)}
 
   defp handle_failure(state) do
     failure_count = state.failure_count + 1

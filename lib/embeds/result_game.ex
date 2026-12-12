@@ -54,6 +54,7 @@ defmodule Tft_tracker.Embeds.ResultGame do
     if game_result_data.rank_tier do
       rank_emoji = EmbedConstants.rank_emoji(game_result_data.rank_tier)
       lp_change_text = cond do
+        is_nil(game_result_data.lp_change) -> nil
         game_result_data.lp_change > 0 -> "+#{game_result_data.lp_change} LP"
         game_result_data.lp_change < 0 -> "#{game_result_data.lp_change} LP"
         true -> "±0 LP"
@@ -62,7 +63,7 @@ defmodule Tft_tracker.Embeds.ResultGame do
       embed
       |> put_field("Damage dealt", "#{game_result_data.damage_dealt || 0}", true)
       |> put_field("Rank", rank_text, true)
-      |> put_field("LP Change", lp_change_text, true)
+      |> then(&if lp_change_text, do: put_field(&1, "LP Change", lp_change_text, true), else: &1)
     else
       put_field(embed, "Damage dealt", "#{game_result_data.damage_dealt || 0}", true)
     end
@@ -85,6 +86,8 @@ defmodule Tft_tracker.Embeds.ResultGame do
       embed
     end
   end
+
+  defp get_result_title(nil, _queue_id), do: "Game finished"
 
   defp get_result_title(placement, queue_id) do
     if queue_id == 1160 do

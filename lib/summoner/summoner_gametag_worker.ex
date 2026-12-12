@@ -51,14 +51,17 @@ defmodule Tft_tracker.SummonerGametagWorker do
 
   defp fetch_gametag(puuid) do
     case HttpClient.get_gametag_from_puuid(puuid) do
+      %{game_name: game_name, tag_line: tag_line} ->
+        Logger.debug("Got GameTag #{game_name}##{tag_line} for #{puuid}")
+        GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_nametag, puuid, game_name, tag_line})
+
       :not_found ->
         Logger.error(
           "GameTag for account #{puuid} wasn't found! This could mean the account no longer exists and should be removed."
         )
-      game_tag ->
-        Logger.debug("Successfuly got new GameTag #{game_tag.game_name}##{game_tag.tag_line} for #{puuid}")
-        # Write new gametag to DB
-        GenServer.call(Tft_tracker.RedisWorker, {:set_summoner_nametag, puuid, game_tag.game_name, game_tag.tag_line})
+
+      {:error, reason} ->
+        Logger.warning("Could not refresh GameTag for #{puuid}: #{reason}")
     end
   end
 end

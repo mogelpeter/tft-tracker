@@ -190,9 +190,14 @@ setup_env() {
     read -rsp "  Discord Bot Token: " discord_token; echo
     [[ -z "$discord_token" ]] && warn "Discord token is empty — edit $INSTALL_DIR/.env manually."
 
+    read -rp "  Your Discord user ID (bot owner, optional): " owner_id
+
     # Replace values in .env (handle both empty= and key=<placeholder> formats)
     sed -i "s|^RIOT_API_KEY=.*|RIOT_API_KEY=${riot_key}|" .env
     sed -i "s|^DISCORD_BOT_TOKEN=.*|DISCORD_BOT_TOKEN=${discord_token}|" .env
+
+    sed -i "s|^BOT_OWNER_ID=.*|BOT_OWNER_ID=${owner_id}|" .env
+    chmod 600 .env
 
     unset riot_key discord_token
     ok ".env configured"

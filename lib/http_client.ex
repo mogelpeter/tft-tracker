@@ -27,47 +27,11 @@ defmodule Tft_tracker.HttpClient do
         # Use circuit breaker to protect against cascading failures
         start_time = System.monotonic_time(:millisecond)
 
-        result = case Tft_tracker.CircuitBreaker.call(fn ->
-          retry with: exponential_backoff() |> randomize |> cap(@retry_delay_ms * 8) |> Stream.take(@max_retries) do
-            case Req.get(req, [{:url, url} | options]) do
-              {:ok, %Response{status: 429} = response} ->
-                retry_after = get_retry_after_header(response)
-                Logger.warning("Rate limited by Riot API, retrying after #{retry_after}ms")
-                Process.sleep(retry_after)
-                {:error, :rate_limited}
+        result =
+          Tft_tracker.CircuitBreaker.call(fn -> request_with_retry(req, url, options) end)
 
-              {:ok, %Response{status: status} = _response} when status in [500, 502, 503, 504] ->
-                Logger.warning("API server error #{status}, retrying...")
-                {:error, :server_error}
-
-              {:ok, %Response{} = response} ->
-                {:ok, response}
-
-              {:error, %Req.TransportError{reason: :timeout}} ->
-                Logger.warning("API request timeout, retrying...")
-                {:error, :timeout}
-
-              {:error, %Req.TransportError{} = error} ->
-                Logger.warning("Transport error: #{inspect(error)}, retrying...")
-                {:error, :transport_error}
-
-              {:error, reason} ->
-                Logger.error("API request failed: #{inspect(reason)}")
-                {:error, reason}
-            end
-          after
-            result -> result
-          else
-            error ->
-              Logger.error("All retry attempts failed: #{inspect(error)}")
-              {:error, :max_retries_exceeded}
-          end
-        end) do
-          {:ok, response} -> {:ok, response}
-          {:error, :circuit_open} ->
-            Logger.warning("Circuit breaker is open, rejecting request")
-            {:error, :circuit_open}
-          {:error, reason} -> {:error, reason}
+        if result == {:error, :circuit_open} do
+          Logger.warning("Circuit breaker is open, rejecting request")
         end
 
         # Record metrics
@@ -87,9 +51,42 @@ defmodule Tft_tracker.HttpClient do
     end
   end
 
-  defp get_retry_after_header(%Response{headers: headers}) do
-    case List.keyfind(headers, "retry-after", 0) do
-      {"retry-after", value} ->
+  defp request_with_retry(req, url, options) do
+    retry with: exponential_backoff() |> randomize |> cap(@retry_delay_ms * 8) |> Stream.take(@max_retries) do
+      case Req.get(req, [{:url, url} | options]) do
+        {:ok, %Response{status: 429} = response} ->
+          retry_after = get_retry_after_header(response)
+          Logger.warning("Rate limited by Riot API, retrying after #{retry_after}ms")
+          Process.sleep(retry_after)
+          {:error, :rate_limited}
+
+        {:ok, %Response{status: status}} when status in [500, 502, 503, 504] ->
+          Logger.warning("API server error #{status}, retrying...")
+          {:error, :server_error}
+
+        {:ok, %Response{} = response} ->
+          {:ok, response}
+
+        {:error, %Req.TransportError{} = error} ->
+          Logger.warning("Transport error: #{inspect(error)}, retrying...")
+          {:error, :transport_error}
+
+        {:error, reason} ->
+          Logger.error("API request failed: #{inspect(reason)}")
+          {:error, reason}
+      end
+    after
+      result -> result
+    else
+      error ->
+        Logger.error("All retry attempts failed: #{inspect(error)}")
+        {:error, :max_retries_exceeded}
+    end
+  end
+
+  defp get_retry_after_header(%Response{} = response) do
+    case Response.get_header(response, "retry-after") do
+      [value | _] ->
         case Integer.parse(value) do
           {seconds, _} -> seconds * 1000  # Convert to milliseconds
           _ -> @retry_delay_ms
@@ -106,12 +103,14 @@ defmodule Tft_tracker.HttpClient do
       receive_timeout: @api_timeout,
       retry: false  # We handle retries manually
     )
+    # Lets tests replace the network.
+    |> Req.merge(Application.get_env(:tft_tracker, :req_options, []))
   end
 
   @spec get_riot_account_from_id(String.t(), String.t()) :: {:ok, String.t()} | :not_exist | {:error, String.t()}
   def get_riot_account_from_id(gameName, tagLine) do
-    encoded_game_name = URI.encode(gameName)
-    encoded_tag_line = URI.encode(tagLine)
+    encoded_game_name = URI.encode(gameName, &URI.char_unreserved?/1)
+    encoded_tag_line = URI.encode(tagLine, &URI.char_unreserved?/1)
     url = "/riot/account/v1/accounts/by-riot-id/#{encoded_game_name}/#{encoded_tag_line}"
 
     req = create_request_client(Regions.endpoint(:europe))
@@ -256,11 +255,13 @@ defmodule Tft_tracker.HttpClient do
     end
   end
 
-  @spec get_current_game_infos(String.t(), Platforms.t()) :: map() | :not_in_game | :stop_worker
+  @spec get_current_game_infos(String.t(), Platforms.t()) :: map() | :not_in_game | {:error, term()}
   def get_current_game_infos(puuid, platform) do
     url = "/lol/spectator/tft/v5/active-games/by-puuid/#{puuid}"
     req = create_request_client(Platforms.endpoint(platform))
 
+    # Only a 404 means "not in game". Failures are returned as errors, otherwise an
+    # outage would look like the end of a game.
     case make_api_request(req, url) do
       {:ok, %Response{status: status, body: body}} when status in 200..299 ->
         if is_map(body) and body["gameId"] && body["participants"] do
@@ -268,7 +269,7 @@ defmodule Tft_tracker.HttpClient do
           body
         else
           Logger.error("Invalid game info response: #{inspect(body)}")
-          :not_in_game
+          {:error, :invalid_response}
         end
 
       {:ok, %Response{status: 404}} ->
@@ -277,15 +278,11 @@ defmodule Tft_tracker.HttpClient do
 
       {:ok, %Response{status: status, body: body}} ->
         Logger.error("Riot API error #{status}: #{inspect(body)}")
-        :not_in_game
-
-      {:error, :rate_limit_exceeded} ->
-        Logger.warning("Rate limit exceeded for game info request")
-        :not_in_game
+        {:error, {:status, status}}
 
       {:error, reason} ->
-        Logger.error("Failed to get current game info: #{inspect(reason)}")
-        :not_in_game
+        Logger.warning("Failed to get current game info: #{inspect(reason)}")
+        {:error, reason}
     end
   end
 

@@ -1,5 +1,4 @@
 defmodule Tft_tracker.Commands.Removeadmin do
-  require Logger
   @behaviour Nosedrum.ApplicationCommand
 
   import Nostrum.Struct.Embed
@@ -93,8 +92,7 @@ defmodule Tft_tracker.Commands.Removeadmin do
         type: :user,
         name: "user",
         description: "The Discord user to remove from bot admins",
-        required: true,
-        autocomplete: true # Enable autocomplete for admin users
+        required: true
       }
     ]
   end

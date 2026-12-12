@@ -8,6 +8,7 @@ defmodule Tft_tracker.SummonerResultWorker do
   alias Tft_tracker.AlertsDispatcher
   alias Tft_tracker.Structs.GameResults
   alias Tft_tracker.HttpClient
+  alias Tft_tracker.Types.Rank
   require Logger
   use GenServer
 
@@ -117,6 +118,10 @@ defmodule Tft_tracker.SummonerResultWorker do
           Logger.debug("Game #{game_id} results still not available, will retry.")
           :not_found
 
+        {:error, reason} ->
+          Logger.warning("Could not fetch game #{game_id}, will retry: #{reason}")
+          :not_found
+
         body ->
           Logger.debug("Successfully got game #{game_id} results!")
           game_results = GameResults.parse_from_body_response(body, puuid)
@@ -140,17 +145,14 @@ defmodule Tft_tracker.SummonerResultWorker do
             Logger.info("No current rank data available")
           end
 
-          {lp_change, game_results_with_rank} = case {pregame_rank, current_rank} do
-            {nil, nil} ->
-              {0, game_results}
-            {nil, current} ->
-              {current["leaguePoints"], GameResults.update_with_rank_info(game_results, current, current["leaguePoints"])}
-            {_original, nil} ->
-              {0, game_results}
-            {original, current} ->
-              lp_diff = calculate_lp_diff(original, current, game_results.placement)
-              {lp_diff, GameResults.update_with_rank_info(game_results, current, lp_diff)}
-          end
+          {lp_change, game_results_with_rank} =
+            if current_rank do
+              # Without a pre-game entry (placements, restart) the change is unknown.
+              diff = pregame_rank && Rank.lp_diff(pregame_rank, current_rank)
+              {diff, GameResults.update_with_rank_info(game_results, current_rank, diff)}
+            else
+              {nil, game_results}
+            end
 
           if pregame_rank != nil && current_rank != nil do
             Logger.info("LP calculation for queue #{queue_id}: Original: #{pregame_rank["tier"]} #{pregame_rank["rank"]} (#{pregame_rank["leaguePoints"]} LP) -> " <>
@@ -180,7 +182,7 @@ defmodule Tft_tracker.SummonerResultWorker do
             tag_line
           )
 
-          if game_tag && length(channel_ids) > 0 do
+          if channel_ids != [] do
             Logger.info("Sending game result embed for #{game_name}##{tag_line}")
 
             if length(message_ids) > 0 do
@@ -198,13 +200,7 @@ defmodule Tft_tracker.SummonerResultWorker do
               end
             end
           else
-            if length(message_ids) > 0 do
-              Logger.warning("game_tag unavailable for #{puuid}, still editing #{length(message_ids)} existing embed(s) for game #{game_id}")
-              AlertsDispatcher.edit_messages(message_ids, embed)
-              GenServer.call(Tft_tracker.RedisWorker, {:delete_game_message_ids, puuid, game_id})
-            else
-              Logger.warning("Unable to send game result: missing game_tag (#{inspect(game_tag)}) or no channels (#{length(channel_ids)})")
-            end
+            Logger.warning("Unable to send game result for game #{game_id}: no channels")
           end
 
           nil
@@ -212,68 +208,13 @@ defmodule Tft_tracker.SummonerResultWorker do
     end
   end
   
-  # Improved LP difference calculation
-  defp calculate_lp_diff(original, current, placement) do
-    # If tier and division are the same, simple subtraction
-    if original["tier"] == current["tier"] && original["rank"] == current["rank"] do
-      current["leaguePoints"] - original["leaguePoints"]
-    else
-      # For promotion or demotion between divisions
-      tier_values = %{
-        "IRON" => 1, "BRONZE" => 2, "SILVER" => 3, "GOLD" => 4,
-        "PLATINUM" => 5, "EMERALD" => 6, "DIAMOND" => 7, "MASTER" => 8, "GRANDMASTER" => 9, "CHALLENGER" => 10
-      }
-      rank_values = %{"I" => 4, "II" => 3, "III" => 2, "IV" => 1}
-      
-      original_tier_value = tier_values[original["tier"]] || 0
-      current_tier_value = tier_values[current["tier"]] || 0
-      
-      original_rank_value = rank_values[original["rank"]] || 0
-      current_rank_value = rank_values[current["rank"]] || 0
-
-      # Compare overall rating (Tier + Division)
-      original_total = original_tier_value * 10 + original_rank_value
-      current_total = current_tier_value * 10 + current_rank_value
-
-      cond do
-        # Promotion (e.g. Gold IV -> Gold III or Gold I -> Platinum IV)
-        current_total > original_total ->
-          # For a promotion it's likely a good result
-          # The exact LP change is hard to calculate since the systems differ
-          # For a win (Top 4) it's likely a promotion with positive LP
-          if placement <= 4 do
-            # Estimate: for Top 4 +20 LP for normal ranks
-            20
-          else
-            # Unlikely but possible: promotion despite bad placement
-            10
-          end
-
-        # Demotion (e.g. Gold III -> Gold IV or Platinum IV -> Gold I)
-        current_total < original_total ->
-          # For a demotion it's likely a bad result
-          if placement > 4 do
-            # Estimate: for Bottom 4 -20 LP
-            -20
-          else
-            # Unlikely: demotion despite good placement
-            -10
-          end
-
-        # Stayed the same (shouldn't happen since we already checked they're different)
-        true ->
-          current["leaguePoints"] - original["leaguePoints"]
-      end
-    end
-  end
-
   # Send fallback notification when game results cannot be fetched
   defp send_fallback_notification(state) do
     guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]})
     channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
     game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
 
-    if game_tag && length(channel_ids) > 0 do
+    if match?(%{game_name: _}, game_tag) && channel_ids != [] do
       Logger.info("Sending fallback 'game ended' message for #{game_tag.game_name}##{game_tag.tag_line}")
 
       fallback_embed = create_fallback_embed(game_tag.game_name, game_tag.tag_line, state[:game_id])

@@ -64,8 +64,7 @@ defmodule Tft_tracker.Logging.WebhookLogger do
       timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
       fields: create_metadata_fields(metadata),
       footer: %{
-        text: "TFT Tracker Error Monitor",
-        icon_url: "https://cdn.discordapp.com/emojis/1234567890123456789.png"
+        text: "TFT Tracker Error Monitor"
       }
     }
   end
@@ -86,7 +85,7 @@ defmodule Tft_tracker.Logging.WebhookLogger do
   defp create_database_embed(operation, details, metadata) do
     %{
       title: "🗃️ Database Operation",
-      description: "**Operation:** #{operation}\\n**Details:** #{truncate_message(details)}",
+      description: "**Operation:** #{operation}\n**Details:** #{truncate_message(details)}",
       color: 0x0099FF, # Blue
       timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
       fields: create_metadata_fields(metadata),
@@ -112,7 +111,7 @@ defmodule Tft_tracker.Logging.WebhookLogger do
   defp create_protection_embed(operation, reason, metadata) do
     %{
       title: "🛡️ Database Protection Alert",
-      description: "**Blocked Operation:** #{operation}\\n**Reason:** #{truncate_message(reason)}",
+      description: "**Blocked Operation:** #{operation}\n**Reason:** #{truncate_message(reason)}",
       color: 0xFF6600, # Orange-red
       timestamp: DateTime.utc_now() |> DateTime.to_iso8601(),
       fields: create_metadata_fields(metadata),
@@ -145,6 +144,8 @@ defmodule Tft_tracker.Logging.WebhookLogger do
   defp format_value(value) when is_binary(value), do: value
   defp format_value(value) when is_number(value), do: to_string(value)
   defp format_value(value) when is_atom(value), do: to_string(value)
+  defp format_value(%DateTime{} = value), do: DateTime.to_iso8601(value)
+  defp format_value(value) when is_struct(value), do: inspect(value)
   defp format_value(value) when is_map(value) do
     # Format maps as key-value pairs
     value
@@ -189,8 +190,7 @@ defmodule Tft_tracker.Logging.WebhookLogger do
   defp send_webhook_with_retry(webhook_url, embeds, attempts_left) do
     payload = %{
       embeds: embeds,
-      username: "TFT Tracker Monitor",
-      avatar_url: "https://cdn.discordapp.com/avatars/1234567890123456789/avatar.png"
+      username: "TFT Tracker Monitor"
     }
 
     headers = [
@@ -230,8 +230,8 @@ defmodule Tft_tracker.Logging.WebhookLogger do
   end
 
   defp get_retry_after(headers) do
-    case List.keyfind(headers, "retry-after", 0) do
-      {"retry-after", value} ->
+    case headers["retry-after"] do
+      [value | _] ->
         case Integer.parse(value) do
           {seconds, _} -> seconds * 1000
           _ -> @retry_delay_ms

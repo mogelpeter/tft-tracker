@@ -33,12 +33,16 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
       }
       
       Logger.debug("Live poller worker for Summoner #{state.summoner_puuid} initialized with worker_pid: #{inspect(state.worker_pid)}")
+      # The poller reports to exactly one worker; stop when that worker is gone.
+      Process.monitor(state.worker_pid)
       first_schedule_poll()
       {:ok, state}
     end
   end
 
   @impl true
+  def handle_info({:DOWN, _ref, :process, _pid, _reason}, state), do: {:stop, :normal, state}
+
   def handle_info(:poll, state) do
     now = :os.system_time(:millisecond)
     
@@ -56,6 +60,11 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
         # Summoner no longer exists, stop worker without restarting
         Logger.info("Stopping live poller for #{state.summoner_puuid} - Summoner no longer exists")
         {:stop, :normal, new_state}
+      {:error, reason} ->
+        # Keep the last known state until the API answers again.
+        Logger.debug("Skipping poll for #{state.summoner_puuid}: #{inspect(reason)}")
+        schedule_poll()
+        {:noreply, new_state}
       :not_in_game ->
         Logger.debug("Summoner #{state.summoner_puuid} is not in game, sending signal to worker")
         # Check if the worker process is still alive
@@ -80,6 +89,8 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
           end
         else
           Logger.debug("Ignoring non-ranked queue #{data.queue_id} for summoner #{state.summoner_puuid}")
+          # A running non-ranked game means any earlier ranked game is over.
+          send(state.worker_pid, {:live_response, %LiveGameData{puuid: state.summoner_puuid}})
         end
         schedule_poll()
         {:noreply, Map.put(new_state, :icon_id, data.icon_id)}
@@ -105,11 +116,11 @@ defmodule Tft_tracker.SummonerLivePollerWorker do
       rescue
         e ->
           Logger.error("Error polling Riot API: #{inspect(e)}")
-          :not_in_game
+          {:error, e}
       catch
         :exit, reason ->
           Logger.error("Exit when polling Riot API: #{inspect(reason)}")
-          :not_in_game
+          {:error, reason}
       end
     else
       # Summoner no longer exists

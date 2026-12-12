@@ -23,10 +23,10 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:latest
+    image: redis:8
     container_name: tft_tracker_redis_dev
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     environment:
       TZ: Europe/Berlin
     volumes:

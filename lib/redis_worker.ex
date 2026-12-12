@@ -19,7 +19,7 @@ defmodule Tft_tracker.RedisWorker do
     host = Application.get_env(:tft_tracker, :redis_host)
     port = Application.get_env(:tft_tracker, :redis_port)
 
-    case Redix.start_link(host: host, port: String.to_integer(port), name: :redix, timeout: @redis_timeout) do
+    case Redix.start_link(host: host, port: String.to_integer(port), name: :redix, timeout: @redis_timeout, sync_connect: true) do
       {:ok, redix_pid} ->
         case validate_redis_connection(redix_pid) do
           :ok ->
@@ -79,7 +79,7 @@ defmodule Tft_tracker.RedisWorker do
     case Tft_tracker.Database.Protection.validate_summoner_unregistration(
       puuid,
       to_string(platform),
-      guild_id,
+      to_string(guild_id),
       owner_id || "unknown"
     ) do
       :ok ->
@@ -264,6 +264,17 @@ defmodule Tft_tracker.RedisWorker do
     Logger.debug("Registering summoner #{puuid} with associated guild_id #{guild_id} and platform #{platform} ...")
 
     try do
+      # One owner per server: take the summoner off the previous owner's list.
+      owner_key = "guild:#{guild_id}:summoner:#{puuid}:owner"
+
+      case Redix.command!(redix_pid, ["GET", owner_key], timeout: @redis_timeout) do
+        previous when previous not in [nil, user_id] ->
+          Redix.command!(redix_pid, ["SREM", "guild:#{guild_id}:user:#{previous}:summoners", puuid])
+
+        _ ->
+          :ok
+      end
+
       case Redix.pipeline(redix_pid, [
         ["SADD", "summoner:#{puuid}:guilds", "#{guild_id}"],
         ["SET", "summoner:#{puuid}:platform", "#{platform}"],
@@ -336,12 +347,16 @@ defmodule Tft_tracker.RedisWorker do
               ["DEL", "summoner:#{puuid}:platform"],
               ["DEL", "summoner:#{puuid}:name"],
               ["DEL", "summoner:#{puuid}:tag"],
+              ["DEL", "summoner:#{puuid}:id"],
+              ["DEL", "summoner:#{puuid}:icon_id"],
+              ["DEL", "summoner:#{puuid}:rank"],
             ], timeout: @redis_timeout)
             Logger.info("Successfuly removed #{puuid} and related stuff from tracking database!")
 
             # Stop the worker processes for this summoner
             Logger.info("Stopping worker processes for #{puuid}")
-            GenServer.call(Tft_tracker.SummonersManager, {:stop_summoner, puuid})
+            # A cast: the manager may be waiting for this process right now.
+            GenServer.cast(Tft_tracker.SummonersManager, {:stop_summoner, puuid})
           end
 
           # Log successful operation
@@ -366,24 +381,6 @@ defmodule Tft_tracker.RedisWorker do
     try do
       result = Redix.command!(redix_pid, ["SMEMBERS", "summoners"], timeout: @redis_timeout)
       Logger.info("Redis returned #{length(result)} tracked summoners")
-
-      if length(result) > 0 do
-        Logger.debug("Tracked summoners from Redis: #{inspect(result)}")
-      else
-        Logger.info("No tracked summoners found in Redis - this might indicate a database connectivity issue or no summoners registered yet")
-
-        # Additional debugging to check Redis connectivity and state
-        ping_result = Redix.command!(redix_pid, ["PING"], timeout: @redis_timeout)
-        Logger.debug("Redis connectivity check: #{ping_result}")
-
-        # Check if there are any keys at all
-        all_keys = Redix.command!(redix_pid, ["KEYS", "*"], timeout: @redis_timeout)
-        Logger.debug("Total Redis keys found: #{length(all_keys)}")
-
-        if length(all_keys) > 0 do
-          Logger.debug("Sample Redis keys: #{inspect(Enum.take(all_keys, 5))}")
-        end
-      end
 
       result
     rescue
@@ -464,6 +461,8 @@ defmodule Tft_tracker.RedisWorker do
         nil
     end
   end
+
+  defp get_guild_ids_channels(_redix_pid, []), do: []
 
   defp get_guild_ids_channels(redix_pid, guild_ids) do
     Logger.debug("Fetching channels IDs for #{length(guild_ids)} guilds...")
