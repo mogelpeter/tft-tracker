@@ -14,7 +14,9 @@ defmodule Tft_tracker.Consumer.Ready do
     "profile" => Commands.Profile,
     "link" => Commands.Link,
     "addadmin" => Commands.Addadmin,
-    "removeadmin" => Commands.Removeadmin
+    "removeadmin" => Commands.Removeadmin,
+    "export" => Commands.Export,
+    "import" => Commands.Import
   }
 
   @spec handle(map()) :: :ok

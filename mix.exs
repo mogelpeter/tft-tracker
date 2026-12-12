@@ -25,7 +25,7 @@ defmodule Tft_tracker.MixProject do
     [
       {:dotenvy, "~> 0.8.0"},
       {:redix, "~> 1.1"},
-      {:req, "~> 0.5.0"},
+      {:req, "~> 0.6"},
       {:nostrum, "~> 0.9.1"},
       {:nosedrum, git: "https://github.com/jchristgit/nosedrum"},
       {:hammer, "~> 6.1"},

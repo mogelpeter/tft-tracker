@@ -1,2 +1,6 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Scripts need the line endings of the system that runs them.
+*.sh text eol=lf
+*.bat text eol=crlf

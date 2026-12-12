@@ -5,6 +5,7 @@ defmodule Tft_tracker.RedisWorker do
   """
   require Logger
   use GenServer
+  alias Tft_tracker.Database.Transfer
 
   # Timeout for Redis operations
   @redis_timeout 5000
@@ -267,6 +268,47 @@ defmodule Tft_tracker.RedisWorker do
   def handle_call({:get_summoner_pregame_rank, puuid, game_id}, _from, state) do
     result = get_summoner_pregame_rank(state.redix_pid, puuid, game_id)
     {:reply, result, state}
+  end
+
+  @impl true
+  def handle_call(:export_database, _from, state),
+    do: {:reply, Transfer.export(state.redix_pid), state}
+
+  def handle_call({:import_database, json}, _from, state),
+    do: {:reply, Transfer.import(state.redix_pid, json), state}
+
+  # An announced game whose result is still missing; survives restarts.
+  def handle_call({:store_pending_game, puuid, game_id, meta}, _from, state) do
+    key = "game:#{puuid}:#{game_id}:meta"
+    Redix.command!(state.redix_pid, ["SETEX", key, "86400", Jason.encode!(meta)])
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:get_pending_games, puuid}, _from, state) do
+    prefix = "game:#{puuid}:"
+
+    games =
+      for key <- Redix.command!(state.redix_pid, ["KEYS", prefix <> "*:meta"]),
+          json = Redix.command!(state.redix_pid, ["GET", key]),
+          json != nil do
+        game_id = key |> String.replace_prefix(prefix, "") |> String.replace_suffix(":meta", "")
+        {game_id, Jason.decode!(json)}
+      end
+
+    {:reply, games, state}
+  end
+
+  # Rank right after a game, known once the player's next game starts.
+  def handle_call({:set_postgame_rank, puuid, game_id, rank_data}, _from, state) do
+    key = "summoner:#{puuid}:game:#{game_id}:postgame_rank"
+    Redix.command!(state.redix_pid, ["SETEX", key, "86400", Jason.encode!(rank_data)])
+    {:reply, :ok, state}
+  end
+
+  def handle_call({:get_postgame_rank, puuid, game_id}, _from, state) do
+    key = "summoner:#{puuid}:game:#{game_id}:postgame_rank"
+    json = Redix.command!(state.redix_pid, ["GET", key])
+    {:reply, json && Jason.decode!(json), state}
   end
 
   defp register_summoner(redix_pid, puuid, platform, guild_id, game_name, tag_line, summoner_id, icon_id, user_id) do
@@ -690,7 +732,7 @@ defmodule Tft_tracker.RedisWorker do
   defp delete_game_message_ids(redix_pid, puuid, game_id) do
     Logger.debug("Deleting message IDs for game #{game_id} of summoner #{puuid}")
     try do
-      Redix.command!(redix_pid, ["DEL", "game:#{puuid}:#{game_id}:messages"], timeout: @redis_timeout)
+      Redix.command!(redix_pid, ["DEL", "game:#{puuid}:#{game_id}:messages", "game:#{puuid}:#{game_id}:meta"], timeout: @redis_timeout)
     rescue
       e ->
         Logger.error("Exception deleting game message IDs: #{inspect(e)}")

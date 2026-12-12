@@ -76,28 +76,44 @@ defmodule Tft_tracker.AlertsDispatcher do
     end
   end
 
-  @spec edit_messages(list(), Nostrum.Struct.Embed.t()) :: :ok
+  @doc """
+  Edits the given messages and returns those worth another try. Messages that are gone or
+  not accessible are dropped.
+  """
+  @spec edit_messages([{term(), term()}], Nostrum.Struct.Embed.t()) :: [{term(), term()}]
   def edit_messages(message_data, embed) do
-    alias Tft_tracker.Logging.StructuredLogger
-
-    context = StructuredLogger.create_context(module: __MODULE__, function: :edit_messages)
-
-    StructuredLogger.log(:debug, "Editing messages with new embed", context, [
-      message_count: length(message_data)
-    ])
-
-    Enum.with_index(message_data)
-    |> Enum.each(fn {{channel_id, message_id}, index} ->
-      Task.start(fn ->
-        Process.sleep(index * 200)
-        try do
-          edit_embed_with_retry(channel_id, message_id, embed, context, 3)
-        catch
-          :exit, reason ->
-            Logger.error("Edit task exited for channel #{channel_id}, message #{message_id}: #{inspect(reason)}")
-        end
-      end)
+    Enum.filter(message_data, fn {channel_id, message_id} ->
+      edit_message(parse_channel_id(channel_id), message_id, embed, 3) == :retry
     end)
+  end
+
+  defp edit_message(nil, _message_id, _embed, _attempts), do: :gone
+
+  defp edit_message(channel_id, message_id, embed, attempts) do
+    result =
+      try do
+        api().edit_message(channel_id, message_id, embeds: [embed])
+      catch
+        kind, reason -> {:error, {kind, reason}}
+      end
+
+    case result do
+      {:ok, _} ->
+        :ok
+
+      {:error, %{status_code: status}} when status in [400, 401, 403, 404] ->
+        Logger.warning("Message #{message_id} in channel #{channel_id} cannot be edited (#{status})")
+        :gone
+
+      {:error, reason} when attempts > 1 ->
+        Logger.warning("Edit of message #{message_id} failed, retrying: #{inspect(reason)}")
+        Process.sleep(1000)
+        edit_message(channel_id, message_id, embed, attempts - 1)
+
+      {:error, reason} ->
+        Logger.error("Edit of message #{message_id} in channel #{channel_id} failed: #{inspect(reason)}")
+        :retry
+    end
   end
 
   # Send embed with retry mechanism
@@ -164,7 +180,7 @@ defmodule Tft_tracker.AlertsDispatcher do
 
         # Validate embed before sending
         if embed && is_struct(embed, Nostrum.Struct.Embed) do
-          case Api.create_message(channel_id_int, embeds: [embed]) do
+          case api().create_message(channel_id_int, embeds: [embed]) do
             {:ok, _message} ->
               :ok
             {:error, %Nostrum.Error.ApiError{} = e} ->
@@ -228,7 +244,7 @@ defmodule Tft_tracker.AlertsDispatcher do
         Logger.debug("Sending embed to channel #{channel_id_int} with message ID tracking")
 
         if embed && is_struct(embed, Nostrum.Struct.Embed) do
-          case Api.create_message(channel_id_int, embeds: [embed]) do
+          case api().create_message(channel_id_int, embeds: [embed]) do
             {:ok, message} ->
               {:ok, message.id}
             {:error, %Nostrum.Error.ApiError{} = e} ->
@@ -268,139 +284,6 @@ defmodule Tft_tracker.AlertsDispatcher do
     end
   end
 
-  # Edit embed with retry mechanism
-  defp edit_embed_with_retry(channel_id, message_id, embed, context, retries_left) do
-    # Add small delay to prevent rate limiting
-    Process.sleep(100)
-    start_time = System.monotonic_time(:millisecond)
-
-    case edit_embed_safe(channel_id, message_id, embed) do
-      :ok ->
-        end_time = System.monotonic_time(:millisecond)
-        duration = end_time - start_time
-
-        alias Tft_tracker.Logging.StructuredLogger
-        alias Tft_tracker.Monitoring.MetricsCollector
-
-        StructuredLogger.log(:debug, "Successfully edited embed in channel", context, [
-          channel_id: channel_id,
-          message_id: message_id,
-          duration_ms: duration
-        ])
-        MetricsCollector.record_performance("discord_message_edit", duration, %{channel_id: channel_id})
-
-      {:error, {:rate_limited, wait_ms}} when retries_left > 0 ->
-        alias Tft_tracker.Logging.StructuredLogger
-
-        StructuredLogger.log(:warning, "Rate limited editing embed, waiting #{wait_ms}ms before retry", context, [
-          channel_id: channel_id,
-          message_id: message_id,
-          wait_ms: wait_ms,
-          retries_left: retries_left - 1
-        ])
-
-        Process.sleep(wait_ms)
-
-        edit_embed_with_retry(channel_id, message_id, embed, context, retries_left - 1)
-
-      {:error, {:rate_limited, _}} ->
-        alias Tft_tracker.Logging.StructuredLogger
-        alias Tft_tracker.Monitoring.MetricsCollector
-
-        StructuredLogger.log(:error, "Rate limited editing embed, no retries left", context, [
-          channel_id: channel_id,
-          message_id: message_id
-        ])
-        MetricsCollector.record_error(:discord_edit_rate_limited, __MODULE__, %{channel_id: channel_id})
-
-      {:error, reason} when retries_left > 0 ->
-        alias Tft_tracker.Logging.StructuredLogger
-
-        StructuredLogger.log(:warning, "Failed to edit embed, retrying", context, [
-          channel_id: channel_id,
-          message_id: message_id,
-          error: reason,
-          retries_left: retries_left - 1
-        ])
-
-        wait_time = (4 - retries_left) * 1000  # 1s, 2s, 3s
-        Process.sleep(wait_time)
-
-        edit_embed_with_retry(channel_id, message_id, embed, context, retries_left - 1)
-
-      {:error, reason} ->
-        end_time = System.monotonic_time(:millisecond)
-        duration = end_time - start_time
-
-        alias Tft_tracker.Logging.StructuredLogger
-        alias Tft_tracker.Monitoring.MetricsCollector
-
-        StructuredLogger.log(:error, "Failed to edit embed after all retries", context, [
-          channel_id: channel_id,
-          message_id: message_id,
-          error: reason,
-          duration_ms: duration
-        ])
-        MetricsCollector.record_error(:discord_edit_failure, __MODULE__, %{channel_id: channel_id})
-    end
-  end
-
-  defp edit_embed_safe(channel_id, message_id, embed) do
-    channel_id_int = parse_channel_id(channel_id)
-
-    if channel_id_int do
-      try do
-        Logger.debug("Editing message #{message_id} in channel #{channel_id_int}")
-
-        if embed && is_struct(embed, Nostrum.Struct.Embed) do
-          case Api.edit_message(channel_id_int, message_id, embeds: [embed]) do
-            {:ok, _message} ->
-              :ok
-            {:error, %Nostrum.Error.ApiError{} = e} ->
-              case e do
-                %{status_code: 403} ->
-                  {:error, "Missing permissions for channel #{channel_id}"}
-                %{status_code: 404} ->
-                  {:error, "Message #{message_id} not found in channel #{channel_id}"}
-                %{status_code: 429} ->
-                  wait_ms = case e.response do
-                    %{"retry_after" => ra} when is_number(ra) -> trunc(ra * 1000) + 250
-                    _ -> 5000
-                  end
-                  {:error, {:rate_limited, wait_ms}}
-                _ ->
-                  {:error, "API error: #{inspect(e)}"}
-              end
-            {:error, reason} ->
-              {:error, "Discord API error: #{inspect(reason)}"}
-          end
-        else
-          {:error, "Invalid embed structure"}
-        end
-      rescue
-        e in Nostrum.Error.ApiError ->
-          case e do
-            %{status_code: 403} ->
-              {:error, "Missing permissions for channel #{channel_id}"}
-            %{status_code: 404} ->
-              {:error, "Message not found in channel #{channel_id}"}
-            %{status_code: 429} ->
-              wait_ms = case e.response do
-                %{"retry_after" => ra} when is_number(ra) -> trunc(ra * 1000) + 250
-                _ -> 5000
-              end
-              {:error, {:rate_limited, wait_ms}}
-            _ ->
-              {:error, "API error: #{inspect(e)}"}
-          end
-        e ->
-          {:error, "Unexpected error: #{inspect(e)}"}
-      catch
-        :exit, reason ->
-          {:error, "Process exit: #{inspect(reason)}"}
-      end
-    else
-      {:error, "Could not parse channel ID: #{inspect(channel_id)}"}
-    end
-  end
+  # Replaced in tests.
+  defp api(), do: Application.get_env(:tft_tracker, :discord_api, Api)
 end

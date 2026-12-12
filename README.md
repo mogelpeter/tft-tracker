@@ -10,6 +10,9 @@
 A self-hosted Discord bot that follows Teamfight Tactics players. It posts a message when a tracked
 player starts a ranked game and edits it into the result, with placement and LP change, when the game ends.
 
+**Want to try it first?** The bot is running on [my Discord server](https://discord.gg/Vb48qwrg9B):
+join, type `/track` with your Riot ID and play a ranked game.
+
 Based on [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by SailorSnoW, see [Credits](#credits).
 
 ## Features
@@ -20,6 +23,7 @@ Based on [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by Sailo
 - Links to lolchess.gg
 - All Riot platforms from BR to TR
 - Per-server alert channel, one tracked player per member (admins are not limited)
+- Database export and import to move the bot to another server
 - Retries, rate limiting and a circuit breaker around the Riot API
 
 ## Commands
@@ -34,6 +38,8 @@ Based on [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by Sailo
 | `/link` | `name`, `tag`, `region`, `user` | Bot admins | Track a player for another member |
 | `/addadmin` | `user` | Bot owner | Add a bot admin |
 | `/removeadmin` | `user` | Bot owner | Remove a bot admin |
+| `/export` | | Bot owner | Download the database as a file |
+| `/import` | `file` | Bot owner | Load an exported file |
 
 ## Installation
 
@@ -55,6 +61,28 @@ docker compose logs -f tft_tracker
 Then run `/set_channel` in your server and add players with `/track`.
 
 On a fresh Ubuntu server, `scripts/install.sh` does these steps interactively.
+
+### Windows
+
+Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) and Git, then in PowerShell:
+
+```powershell
+git clone https://github.com/mogelpeter/tft-tracker.git
+cd tft-tracker
+copy .env.template .env    # fill in your values
+docker compose up -d --build
+```
+
+`scripts\deploy.bat`, run from the project folder, rebuilds from scratch and checks the configuration.
+
+### Moving to another server
+
+1. Run `/export` on the old bot and save the file.
+2. Stop the old bot and start the new one with the same Discord token and the same Riot application.
+3. Run `/import` and attach the file.
+
+The import adds to what is already there; imported values win. Tracked players only work with the Riot
+application they were added with, because Riot's player IDs differ between applications.
 
 ### Configuration
 
@@ -101,7 +129,8 @@ docker run --rm --network tft_test -e MIX_ENV=test -e REDIS_HOST=tft_test_redis 
 docker stop tft_test_redis && docker network rm tft_test
 ```
 
-Without `REDIS_HOST`, `mix test` skips the Redis tests.
+Without `REDIS_HOST`, `mix test` skips the Redis tests. It also runs outside Docker, on Linux and on
+Windows, with Elixir 1.17 or newer: `mix deps.get`, then `mix test`.
 
 ## How it works
 
@@ -114,7 +143,9 @@ Every tracked player has a supervisor with its own workers:
 | `SummonerResultWorker` | Fetches the finished match and edits the message |
 | `SummonerGametagWorker` | Refreshes the Riot ID every 12 hours |
 
-State is kept in Redis, so tracking continues after a restart.
+State is kept in Redis, so tracking continues after a restart, and messages still waiting for a result
+are completed. A player who is eliminated and queues again gets a second message; each one is edited with
+the result of its own game.
 
 ```
 lib/

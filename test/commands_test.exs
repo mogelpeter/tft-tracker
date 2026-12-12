@@ -12,7 +12,9 @@ defmodule Tft_tracker.CommandsTest do
     Commands.Profile,
     Commands.Link,
     Commands.Addadmin,
-    Commands.Removeadmin
+    Commands.Removeadmin,
+    Commands.Export,
+    Commands.Import
   ]
 
   test "every platform choice is a platform the Riot client knows" do

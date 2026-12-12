@@ -13,7 +13,9 @@ defmodule Tft_tracker.CommandHandler do
     "profile" => Commands.Profile,
     "link" => Commands.Link,
     "addadmin" => Commands.Addadmin,
-    "removeadmin" => Commands.Removeadmin
+    "removeadmin" => Commands.Removeadmin,
+    "export" => Commands.Export,
+    "import" => Commands.Import
   }
 
   # Because we're shifting almost all the work of handling commands off to Nosedrum

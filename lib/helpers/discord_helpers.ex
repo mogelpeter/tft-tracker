@@ -22,6 +22,10 @@ defmodule Tft_tracker.Helpers.DiscordHelpers do
     end
   end
 
+  @doc "Whether the interaction comes from the configured bot owner."
+  def bot_owner?(interaction),
+    do: "#{interaction.user.id}" == Application.get_env(:tft_tracker, :bot_owner_id)
+
   @doc """
   Check if user has admin permissions in the interaction.
   """

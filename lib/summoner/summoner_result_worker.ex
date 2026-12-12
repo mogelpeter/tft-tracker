@@ -12,7 +12,9 @@ defmodule Tft_tracker.SummonerResultWorker do
   require Logger
   use GenServer
 
-  @poll_interval 60000 # 60 seconds (reduced frequency to prevent rate limiting)
+  @poll_interval 60_000
+  # A match appears when its last player is out; a player who left early waits longest.
+  @max_polls 90
 
   def start_link(init_args) do
     name = String.to_atom("#{Keyword.fetch!(init_args, :summoner_puuid)}-#{init_args[:game_id]}_result_worker")
@@ -58,36 +60,31 @@ defmodule Tft_tracker.SummonerResultWorker do
     new_state = Map.update(state, :poll_count, 1, &(&1 + 1))
     Logger.debug("Polling attempt #{new_state.poll_count} for game results - #{state[:game_id]}")
     
-    case fetch_game_results(
-      state[:game_id], 
-      state[:platform], 
-      state[:summoner_puuid], 
-      state[:summoner_id],
-      state[:icon_id], 
-      state[:pregame_rank],
-      state[:queue_id]
-    ) do
-      :not_found ->
-        if new_state.poll_count > 40 do
-          Logger.warning("Giving up on fetching results for game #{state[:game_id]} after #{new_state.poll_count} attempts", [])
+    platform = state[:platform]
 
-          # Send a fallback message when we can't get results after many attempts
-          # This ensures that users at least know the game ended, even without detailed results
-          send_fallback_notification(state)
+    outcome =
+      fetch_game_results(
+        state[:game_id], platform, state[:summoner_puuid], state[:summoner_id],
+        state[:icon_id], state[:pregame_rank], state[:queue_id]
+      )
 
-          {:stop, :normal, new_state}
-        else
-          schedule_poll()
-          {:noreply, new_state}
-        end
-      _ ->
-        Logger.debug("Game results successfully retrieved and alerts dispatched, shutting down.")
+    cond do
+      outcome == :done ->
+        {:stop, :normal, new_state}
+
+      new_state.poll_count <= @max_polls ->
+        schedule_poll()
+        {:noreply, new_state}
+
+      true ->
+        Logger.warning("Giving up on game #{state[:game_id]} after #{new_state.poll_count} attempts")
+        send_fallback_notification(state)
         {:stop, :normal, new_state}
     end
   end
 
   defp schedule_poll() do
-    Process.send_after(self(), :poll, @poll_interval)
+    Process.send_after(self(), :poll, Application.get_env(:tft_tracker, :result_poll_interval, @poll_interval))
   end
 
   defp first_schedule_poll() do
@@ -110,8 +107,8 @@ defmodule Tft_tracker.SummonerResultWorker do
     Logger.debug("Fetching results for game #{game_id}... ")
 
     if is_nil(platform) do
-      Logger.error("Cannot fetch game results for #{game_id}: platform is nil (summoner may have been unregistered)")
-      :not_found
+      Logger.info("Dropping result of game #{game_id}: summoner is no longer tracked")
+      :done
     else
       case HttpClient.get_match_result(game_id, String.to_atom(platform)) do
         :not_found ->
@@ -131,7 +128,11 @@ defmodule Tft_tracker.SummonerResultWorker do
           end
 
           Process.sleep(2000)
-          current_rank = get_current_rank(puuid, platform, queue_id)
+          # If the player already started another game, the rank at that moment is the
+          # rank after this one; the live rank may include later games by now.
+          current_rank =
+            GenServer.call(Tft_tracker.RedisWorker, {:get_postgame_rank, puuid, game_id}) ||
+              get_current_rank(puuid, platform, queue_id)
 
           if pregame_rank do
             Logger.info("Pre-game rank: #{pregame_rank["tier"]} #{pregame_rank["rank"]} (#{pregame_rank["leaguePoints"]} LP)")
@@ -182,52 +183,51 @@ defmodule Tft_tracker.SummonerResultWorker do
             tag_line
           )
 
-          if channel_ids != [] do
-            Logger.info("Sending game result embed for #{game_name}##{tag_line}")
-
-            if length(message_ids) > 0 do
-              Logger.info("Editing #{length(message_ids)} existing in-game messages for game #{game_id}")
-              AlertsDispatcher.edit_messages(message_ids, embed)
-              GenServer.call(Tft_tracker.RedisWorker, {:delete_game_message_ids, puuid, game_id})
-              Logger.info("Successfully edited existing messages and cleaned up message IDs for game #{game_id}")
-            else
-              Logger.info("No existing messages found for game #{game_id} (puuid: #{puuid}), sending new game result embed")
-              case AlertsDispatcher.dispatch_embed(embed, channel_ids) do
-                :no_valid_channels ->
-                  Logger.warning("No valid channels found for dispatching game result embed")
-                _ ->
-                  Logger.debug("Game result embed dispatched successfully")
-              end
-            end
-          else
-            Logger.warning("Unable to send game result for game #{game_id}: no channels")
-          end
-
-          nil
+          deliver(puuid, game_id, message_ids, embed, channel_ids)
       end
     end
   end
-  
-  # Send fallback notification when game results cannot be fetched
-  defp send_fallback_notification(state) do
-    guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, state[:summoner_puuid]})
-    channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
-    game_tag = HttpClient.get_gametag_from_puuid(state[:summoner_puuid])
 
-    if match?(%{game_name: _}, game_tag) && channel_ids != [] do
-      Logger.info("Sending fallback 'game ended' message for #{game_tag.game_name}##{game_tag.tag_line}")
+  # Edits the live messages of this game; sends a new one only if there is none.
+  defp deliver(puuid, game_id, [], embed, channel_ids) do
+    AlertsDispatcher.dispatch_embed(embed, channel_ids)
+    forget(puuid, game_id)
+  end
 
-      fallback_embed = create_fallback_embed(game_tag.game_name, game_tag.tag_line, state[:game_id])
+  defp deliver(puuid, game_id, message_ids, embed, _channel_ids) do
+    case AlertsDispatcher.edit_messages(message_ids, embed) do
+      [] ->
+        forget(puuid, game_id)
 
-      case AlertsDispatcher.dispatch_embed(fallback_embed, channel_ids) do
-        :no_valid_channels ->
-          Logger.warning("No valid channels found for dispatching fallback embed")
-        _ ->
-          Logger.info("Fallback embed dispatched successfully")
-      end
-    else
-      Logger.warning("Unable to send fallback notification: missing game_tag (#{inspect(game_tag)}) or no channels (#{length(channel_ids)})")
+      failed ->
+        # Keep only what is still to do and try again on the next poll.
+        GenServer.call(Tft_tracker.RedisWorker, {:store_game_message_ids, puuid, game_id, failed})
+        :retry
     end
+  end
+
+  defp forget(puuid, game_id) do
+    GenServer.call(Tft_tracker.RedisWorker, {:delete_game_message_ids, puuid, game_id})
+    :done
+  end
+
+  # The result never showed up: still close the live message.
+  defp send_fallback_notification(state) do
+    puuid = state[:summoner_puuid]
+    game_id = state[:game_id]
+
+    {game_name, tag_line} =
+      case HttpClient.get_gametag_from_puuid(puuid) do
+        %{game_name: name, tag_line: tag} -> {name, tag}
+        _ -> {"Unknown", "TFT"}
+      end
+
+    embed = create_fallback_embed(game_name, tag_line, game_id)
+    message_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_game_message_ids, puuid, game_id})
+    guild_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_summoner_guilds, puuid})
+    channel_ids = GenServer.call(Tft_tracker.RedisWorker, {:get_guild_ids_channels, guild_ids})
+
+    deliver(puuid, game_id, message_ids, embed, channel_ids)
   end
 
   defp create_fallback_embed(game_name, tag_line, _game_id) do
