@@ -325,7 +325,7 @@ defmodule Tft_tracker.HttpClient do
     req = create_request_client(endpoint)
 
     with {:ok, %Response{status: ls, body: [match_id | _]}} when ls in 200..299 <-
-           make_api_request(req, "/tft/match/v1/matchlist/by-puuid/#{puuid}/ids?count=1"),
+           make_api_request(req, "/tft/match/v1/matches/by-puuid/#{puuid}/ids?count=1"),
          {:ok, %Response{status: ms, body: body}} when ms in 200..299 <-
            make_api_request(req, "/tft/match/v1/matches/#{match_id}") do
       case get_in(body, ["info", "tft_set_number"]) do

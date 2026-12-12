@@ -50,6 +50,18 @@ defmodule Tft_tracker.HttpClientTest do
     assert HttpClient.get_current_game_infos("puuid", :euw1) == :not_in_game
   end
 
+  test "the current set is read from the newest match" do
+    stub(fn req ->
+      case req.url.path do
+        "/tft/match/v1/matches/by-puuid/puuid/ids" -> response(200, ["EUW1_1"])
+        "/tft/match/v1/matches/EUW1_1" -> response(200, %{"info" => %{"tft_set_number" => 19}})
+        _ -> response(403)
+      end
+    end)
+
+    assert HttpClient.get_recent_match_set("puuid", :euw1) == {:ok, 19}
+  end
+
   test "an API failure during verification is returned to the command" do
     stub(fn _req -> response(403) end)
     assert {:error, _} = SummonerVerifier.verify_from_riot_name("name", "tag", :euw1)
