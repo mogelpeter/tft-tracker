@@ -50,7 +50,7 @@ defmodule TftTracker.Discord.Commands.SetChannel do
       _ ->
         Reply.error("Channel not set", """
         I cannot post in <##{channel_id}>. Please give me these permissions there and try again:
-        **View Channel**, **Send Messages** and **Embed Links**.
+        **View Channel**, **Send Messages**, **Embed Links** and **Attach Files**.
         """)
     end
   end

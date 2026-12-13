@@ -16,6 +16,10 @@ defmodule TftTracker.Riot.GameResult do
     :level,
     :damage_dealt,
     :partner,
+    # The board at the end: champion id and star level.
+    :units,
+    # Set if the player has no rank yet: games played, nil inside if unknown.
+    :placements,
     # League entry after the game and the LP it changed, if known.
     :rank,
     :lp_change
@@ -41,7 +45,8 @@ defmodule TftTracker.Riot.GameResult do
       gold_left: player["gold_left"],
       level: player["level"],
       damage_dealt: player["total_damage_to_players"],
-      partner: if(queue_id == Queue.double_up(), do: partner(players, player))
+      partner: if(queue_id == Queue.double_up(), do: partner(players, player)),
+      units: units(player)
     }
   end
 
@@ -61,6 +66,11 @@ defmodule TftTracker.Riot.GameResult do
   @doc "Milliseconds since the game ended; a game without a date counts as old."
   @spec age(t()) :: integer()
   def age(%{ended_at: ended_at}), do: System.os_time(:millisecond) - (ended_at || 0)
+
+  defp units(player) do
+    for %{"character_id" => id} = unit <- player["units"] || [],
+        do: %{id: id, stars: unit["tier"]}
+  end
 
   defp partner(players, player) do
     with %{"riotIdGameName" => name, "riotIdTagline" => tag} <-

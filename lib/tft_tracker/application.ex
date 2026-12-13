@@ -12,7 +12,6 @@ defmodule TftTracker.Application do
       TftTracker.Riot.CircuitBreaker,
       {Registry, keys: :unique, name: TftTracker.Registry},
       TftTracker.Tracking.supervisor_spec(),
-      TftTracker.Heartbeat,
       TftTracker.Discord.Consumer,
       Supervisor.child_spec({Task, &TftTracker.Startup.run/0}, restart: :transient)
     ]

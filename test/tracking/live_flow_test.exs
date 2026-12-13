@@ -9,7 +9,7 @@ defmodule TftTracker.Tracking.LiveFlowTest do
 
   alias TftTracker.Riot.CircuitBreaker
   alias TftTracker.Tracking.{LiveWorker, PlayerSupervisor}
-  alias TftTracker.{FakeDiscord, FakeHttp, Store, TestStore}
+  alias TftTracker.{FakeDdragon, FakeDiscord, FakeHttp, Store, TestStore}
 
   @puuid "flow-puuid-0123456789"
 
@@ -23,7 +23,7 @@ defmodule TftTracker.Tracking.LiveFlowTest do
     Application.put_env(:tft_tracker, :result_poll_interval, 50)
     on_exit(fn -> Application.delete_env(:tft_tracker, :result_poll_interval) end)
 
-    riot = start_supervised!({Agent, fn -> %{live: nil, finished: %{}, rank: nil} end})
+    riot = start_supervised!({Agent, fn -> %{live: nil, finished: %{}, rank: nil, units: []} end})
     FakeHttp.use!(fn req -> respond(req.url.path, Agent.get(riot, & &1)) end)
     rank(riot, "GOLD", "IV", 50, 1)
     # Last, so the workers stop before what they need.
@@ -70,6 +70,9 @@ defmodule TftTracker.Tracking.LiveFlowTest do
 
   defp respond("/tft/league/v1/by-puuid/" <> _, riot), do: response(200, [riot.rank])
 
+  defp respond("/cdn/" <> _ = path, _), do: FakeDdragon.respond(path)
+  defp respond("/lookups/" <> _ = path, _), do: FakeDdragon.respond(path)
+
   defp respond("/tft/match/v1/matches/" <> id, riot) do
     case riot.finished[id] do
       nil ->
@@ -79,8 +82,11 @@ defmodule TftTracker.Tracking.LiveFlowTest do
         response(200, %{
           "info" => %{
             "queueId" => 1100,
+            "tft_set_number" => 19,
             "game_datetime" => System.os_time(:millisecond),
-            "participants" => [%{"puuid" => @puuid, "placement" => placement}]
+            "participants" => [
+              %{"puuid" => @puuid, "placement" => placement, "units" => riot.units}
+            ]
           }
         })
     end
@@ -131,6 +137,22 @@ defmodule TftTracker.Tracking.LiveFlowTest do
     rank(riot, "GOLD", "IV", 90, 2)
     assert_receive {:edited, 555, ^message, embed}, 5000
     assert field(embed, "LP Change") == "+40 LP"
+  end
+
+  @tag :imagemagick
+  test "the live message gets the team picture with the result", %{state: state, riot: riot} do
+    FakeDdragon.use!()
+    set(riot, units: [FakeDdragon.unit()])
+    state = poll(state, riot, {1, 1100})
+    assert_receive {:created, 555, message, _}
+    rank(riot, "GOLD", "IV", 90, 2)
+    finish(riot, "EUW1_1", 1)
+    poll(state, riot, nil)
+
+    assert_receive {:files, 555, ["team.png"]}, 5000
+    assert_receive {:button, 555, "comp:02407" <> _}, 5000
+    assert_receive {:edited, 555, ^message, embed}, 5000
+    assert embed.image.url == "attachment://team.png"
   end
 
   test "a failed edit is retried", %{state: state, riot: riot} do

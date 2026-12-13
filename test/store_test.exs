@@ -68,7 +68,6 @@ defmodule TftTracker.StoreTest do
   test "channels of servers that chose one" do
     register(111)
     assert Store.channels(@puuid) == []
-    assert Store.all_channels() == []
 
     Store.set_channel(@guild, 555)
     Store.register(TestStore.player(@puuid), 999, 222)

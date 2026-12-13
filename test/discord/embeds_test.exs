@@ -35,8 +35,35 @@ defmodule TftTracker.Discord.EmbedsTest do
   end
 
   test "damage is only shown if Riot sends it" do
-    refute "Damage dealt" in names(result(placement: 1, damage_dealt: 0))
-    assert "Damage dealt" in names(result(placement: 1, damage_dealt: 80))
+    refute "Damage" in names(result(placement: 1, damage_dealt: 0))
+    assert "Damage" in names(result(placement: 1, damage_dealt: 80))
+  end
+
+  test "the fields fill rows of three" do
+    embed = result(placement: 2, rank: @rank, lp_change: -3, partner: "a#b")
+
+    assert ["Queue", "Level", "Gold left", "Rank", "LP Change", "W/L", "Rounds", _, _, "Partner"] =
+             names(embed)
+
+    assert Enum.find(embed.fields, &(&1.name == "Rank")).value =~ "GOLD\nI · 5 LP"
+
+    assert rem(length(names(result(placement: 2))), 3) == 0
+  end
+
+  test "placements are shown as long as there is no rank" do
+    rank = fn fields -> Enum.find(result(fields).fields, &(&1.name == "Rank")) end
+
+    assert rank.(queue_id: 1100, placements: %{played: 1}).value =~ "Placements 1/5"
+    assert rank.(queue_id: 1160, placements: %{played: 2}).value =~ "Placements: 2 played"
+    assert rank.(placements: %{played: nil}).value =~ "In placements"
+    assert rank.([]) == nil
+  end
+
+  test "a button click shows nothing but the code" do
+    assert TftTracker.Discord.Buttons.answer("comp:02abc") ==
+             %{type: 4, data: %{content: "02abc", flags: 64}}
+
+    assert TftTracker.Discord.Buttons.answer("other") == nil
   end
 
   test "a result without placement still makes an embed" do

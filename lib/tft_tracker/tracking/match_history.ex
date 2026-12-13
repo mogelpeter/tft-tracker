@@ -10,8 +10,8 @@ defmodule TftTracker.Tracking.MatchHistory do
   with the rank after the next one.
   """
 
-  alias TftTracker.Discord.{Embeds, Messages}
-  alias TftTracker.Riot.{Assets, Client, GameResult, Queue, Rank}
+  alias TftTracker.Discord.{Embeds, Messages, Team}
+  alias TftTracker.Riot.{Assets, Client, GameResult, Placements, Queue, Rank}
   alias TftTracker.Store
   require Logger
 
@@ -99,7 +99,7 @@ defmodule TftTracker.Tracking.MatchHistory do
                 ),
               else: result
 
-          case post(player, result) do
+          case post(player, result, ranks) do
             :ok ->
               seen = [result.match_id | seen]
               save(player, seen, history["ranks"])
@@ -127,12 +127,15 @@ defmodule TftTracker.Tracking.MatchHistory do
     end
   end
 
-  defp post(player, result) do
+  defp post(player, result, ranks) do
     if Queue.ranked?(result.queue_id) and GameResult.age(result) <= @max_age do
       Assets.put_set(result.set_number)
       Logger.info("Posting the result of #{result.match_id} for #{player.name}")
 
-      case Messages.post(Store.channels(player.puuid), Embeds.Result.build(player, result)) do
+      result = Placements.mark(result, player, ranks)
+      {embed, extras} = Team.attach(Embeds.Result.build(player, result), result)
+
+      case Messages.post(Store.channels(player.puuid), embed, extras) do
         {[], [_ | _]} -> :retry
         _ -> :ok
       end

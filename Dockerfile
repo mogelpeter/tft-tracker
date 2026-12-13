@@ -1,7 +1,7 @@
 FROM elixir:1.20-slim
 
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates openssl git && \
+    apt-get install -y --no-install-recommends ca-certificates openssl git imagemagick && \
     rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

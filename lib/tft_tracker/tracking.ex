@@ -5,7 +5,7 @@ defmodule TftTracker.Tracking do
 
   alias TftTracker.Riot.{Client, Platform}
   alias TftTracker.Tracking.PlayerSupervisor
-  alias TftTracker.{Store, Webhook}
+  alias TftTracker.Store
   require Logger
 
   @doc "Supervisor of all players. One of them must not be able to take the whole bot down."
@@ -38,7 +38,6 @@ defmodule TftTracker.Tracking do
       end
 
       Logger.info("Stopped tracking #{puuid} in server #{guild_id}")
-      Webhook.audit("Player untracked", "`#{puuid}` in server #{guild_id}")
       :ok
     end
   end

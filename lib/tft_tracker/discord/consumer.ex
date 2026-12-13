@@ -2,11 +2,12 @@ defmodule TftTracker.Discord.Consumer do
   @moduledoc "Handles the events Discord sends. Nostrum runs every event in its own process."
   use Nostrum.Consumer
 
-  alias TftTracker.Discord.Commands
+  alias TftTracker.Discord.{Buttons, Commands}
   alias TftTracker.Safely
   require Logger
 
   @command 2
+  @component 3
   @autocomplete 4
 
   # A crash here would restart the consumer and lose events.
@@ -28,6 +29,9 @@ defmodule TftTracker.Discord.Consumer do
 
   defp handle({:INTERACTION_CREATE, %{type: @autocomplete} = interaction, _}),
     do: Commands.autocomplete(interaction)
+
+  defp handle({:INTERACTION_CREATE, %{type: @component} = interaction, _}),
+    do: Buttons.press(interaction)
 
   defp handle(_), do: :noop
 end

@@ -10,23 +10,27 @@ defmodule TftTracker.Discord.Messages do
 
   @type channel_id :: integer()
   @type message :: {channel_id(), message_id :: integer()}
+  @typedoc "`:files` and `:components` sent with an embed."
+  @type extras :: keyword()
 
   @attempts 3
   @retry_delay 1_000
   @permanent 400..404
 
   @doc "Returns the sent messages and the channels worth another try."
-  @spec post([channel_id()], Embed.t()) :: {[message()], [channel_id()]}
-  def post([], _embed) do
+  @spec post([channel_id()], Embed.t(), extras()) :: {[message()], [channel_id()]}
+  def post(channel_ids, embed, extras \\ [])
+
+  def post([], _embed, _extras) do
     Logger.warning("No alert channel set, use /set_channel")
     {[], []}
   end
 
-  def post(channel_ids, embed) do
+  def post(channel_ids, embed, extras) do
     results =
       for channel_id <- Enum.uniq(channel_ids) do
-        request = fn -> api().create_message(channel_id, embeds: [embed]) end
-        {channel_id, attempt("Message to channel #{channel_id}", request, @attempts)}
+        request = &api().create_message(channel_id, &1)
+        {channel_id, send_embed("Message to channel #{channel_id}", request, embed, extras)}
       end
 
     {for({channel_id, {:ok, message}} <- results, do: {channel_id, message.id}),
@@ -34,12 +38,21 @@ defmodule TftTracker.Discord.Messages do
   end
 
   @doc "Returns the messages worth another try."
-  @spec edit([message()], Embed.t()) :: [message()]
-  def edit(messages, embed) do
+  @spec edit([message()], Embed.t(), extras()) :: [message()]
+  def edit(messages, embed, extras \\ []) do
     Enum.filter(messages, fn {channel_id, message_id} ->
-      request = fn -> api().edit_message(channel_id, message_id, embeds: [embed]) end
-      attempt("Edit in channel #{channel_id}", request, @attempts) == :retry
+      request = &api().edit_message(channel_id, message_id, &1)
+      send_embed("Edit in channel #{channel_id}", request, embed, extras) == :retry
     end)
+  end
+
+  # A channel without Attach Files still gets the message, only without its picture.
+  defp send_embed(label, request, embed, extras) do
+    result = attempt(label, fn -> request.([embeds: [embed]] ++ extras) end, @attempts)
+
+    if result == :refused and Keyword.has_key?(extras, :files),
+      do: send_embed(label, request, %{embed | image: nil}, Keyword.delete(extras, :files)),
+      else: result
   end
 
   defp attempt(label, request, attempts) do
@@ -69,7 +82,9 @@ defmodule TftTracker.Discord.Messages do
     kind, reason -> {:error, {kind, reason}}
   end
 
-  defp hint(403), do: ". The bot needs View Channel, Send Messages and Embed Links there"
+  defp hint(403),
+    do: ". The bot needs View Channel, Send Messages, Embed Links and Attach Files there"
+
   defp hint(_), do: ""
 
   # Replaced in tests.

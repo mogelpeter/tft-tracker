@@ -5,8 +5,8 @@ defmodule TftTracker.Tracking.ResultWorker do
   """
   use GenServer, restart: :transient
 
-  alias TftTracker.Discord.{Embeds, Messages}
-  alias TftTracker.Riot.{Client, GameResult, Rank}
+  alias TftTracker.Discord.{Embeds, Messages, Team}
+  alias TftTracker.Riot.{Client, GameResult, Placements, Rank}
   alias TftTracker.{Safely, Store}
   alias TftTracker.Tracking.PlayerSupervisor
   require Logger
@@ -58,11 +58,13 @@ defmodule TftTracker.Tracking.ResultWorker do
       {:ok, body} ->
         result = GameResult.parse(game_id, body, player.puuid)
 
-        with {:ok, result} <- add_rank(result, player),
-             do: deliver(state, Embeds.Result.build(player, result, state.icon_id))
+        with {:ok, result} <- add_rank(result, player) do
+          embed = Embeds.Result.build(player, result, state.icon_id)
+          deliver(state, Team.attach(embed, result))
+        end
 
       _ when polls >= @max_polls ->
-        deliver(state, Embeds.Result.unavailable(player))
+        deliver(state, {Embeds.Result.unavailable(player), []})
 
       _ ->
         :retry
@@ -77,33 +79,40 @@ defmodule TftTracker.Tracking.ResultWorker do
     current =
       with nil <- Store.rank(puuid, result.match_id, :postgame),
            {:ok, ranks} <- Client.ranks(puuid, player.platform),
-           do: {:ok, ranks[queue_id]}
+           do: {:fetched, ranks}
 
     now =
       case current do
-        {:ok, entry} -> entry
+        {:fetched, ranks} -> ranks[queue_id]
         {:error, _} -> nil
         entry -> entry
       end
 
     outdated? = match?({:error, _}, current) or Rank.games_between(before, now) == 0
 
-    if outdated? and GameResult.age(result) < @rank_grace,
-      do: :retry,
-      else: {:ok, GameResult.put_rank(result, now, Rank.lp_change(before, now))}
+    if outdated? and GameResult.age(result) < @rank_grace do
+      :retry
+    else
+      result = GameResult.put_rank(result, now, Rank.lp_change(before, now))
+
+      case current do
+        {:fetched, ranks} -> {:ok, Placements.mark(result, player, ranks)}
+        _ -> {:ok, result}
+      end
+    end
   end
 
   # Edits the messages of this game; sends a new one only if there is none.
-  defp deliver(%{puuid: puuid, game_id: game_id}, embed) do
+  defp deliver(%{puuid: puuid, game_id: game_id}, {embed, extras}) do
     case Store.messages(puuid, game_id) do
       [] ->
-        case Messages.post(Store.channels(puuid), embed) do
+        case Messages.post(Store.channels(puuid), embed, extras) do
           {[], [_ | _]} -> :retry
           _ -> close(puuid, game_id)
         end
 
       messages ->
-        case Messages.edit(messages, embed) do
+        case Messages.edit(messages, embed, extras) do
           [] ->
             close(puuid, game_id)
 

@@ -21,6 +21,9 @@ Based on [TFT-LP-Tracker](https://github.com/SailorSnoW/TFT-LP-Tracker) by Sailo
 - Results also come from the match history, because Riot's TFT spectator API currently misses running
   games ([developer-relations#1195](https://github.com/RiotGames/developer-relations/issues/1195))
 - Results with placement, LP change, rank, level, gold and Double Up partner
+- The final board as a picture with star levels (icons from Riot's Data Dragon)
+- A *Copy Comp* button with the Team Planner code of that board (champion numbers from MetaTFT)
+- Placement progress for players without a rank
 - Profile lookup for any player
 - Links to lolchess.gg
 - All Riot platforms from BR to TR
@@ -49,8 +52,8 @@ You need Docker with Compose, a [Discord bot token](https://discord.com/develope
 [Riot API key](https://developer.riotgames.com/). Development keys expire after 24 hours, so apply for a
 personal or production key for permanent use.
 
-Invite the bot with the `bot` and `applications.commands` scopes and the permissions *Send Messages* and
-*Embed Links*.
+Invite the bot with the `bot` and `applications.commands` scopes and the permissions *Send Messages*,
+*Embed Links* and *Attach Files*.
 
 ```bash
 git clone https://github.com/mogelpeter/tft-tracker.git
@@ -93,7 +96,6 @@ application they were added with, because Riot's player IDs differ between appli
 | `DISCORD_BOT_TOKEN` | yes | | Bot token |
 | `RIOT_API_KEY` | yes | | Riot Games API key |
 | `BOT_OWNER_ID` | no | | Your Discord user ID; needed for the bot admin commands |
-| `WEBHOOK` | no | | Discord webhook for audit, error and heartbeat messages. The startup notice goes to the `/set_channel` channel |
 | `REDIS_HOST` | no | `redis` | Redis host |
 | `REDIS_PORT` | no | `6379` | Redis port |
 
@@ -130,7 +132,7 @@ docker run --rm --network tft_test -e MIX_ENV=test -e REDIS_HOST=tft_test_redis 
 docker stop tft_test_redis && docker network rm tft_test
 ```
 
-Without `REDIS_HOST`, `mix test` skips the Redis tests. It also runs outside Docker, on Linux and on
+Without `REDIS_HOST`, `mix test` skips the Redis tests, without ImageMagick the picture tests. It also runs outside Docker, on Linux and on
 Windows, with Elixir 1.17 or newer: `mix deps.get`, then `mix test`.
 
 ## How it works

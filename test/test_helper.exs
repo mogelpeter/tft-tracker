@@ -40,13 +40,28 @@ defmodule TftTracker.FakeDiscord do
   @doc "Errors for the next requests, e.g. `[:timeout, %{status_code: 403}]`."
   def fail(errors), do: Application.put_env(:tft_tracker, :discord_errors, errors)
 
-  def create_message(channel, embeds: [embed]) do
+  def create_message(channel, [{:embeds, [embed]} | extras]) do
     id = System.unique_integer([:positive])
+    extras(channel, extras)
     answer({:created, channel, id, embed}, id)
   end
 
-  def edit_message(channel, message, embeds: [embed]),
-    do: answer({:edited, channel, message, embed}, message)
+  def edit_message(channel, message, [{:embeds, [embed]} | extras]) do
+    extras(channel, extras)
+    answer({:edited, channel, message, embed}, message)
+  end
+
+  defp extras(channel, extras) do
+    Enum.each(extras, fn
+      {:files, files} ->
+        send(__MODULE__, {:files, channel, Enum.map(files, & &1.name)})
+
+      {:components, components} ->
+        Jason.encode!(components)
+        [%{components: [button]}] = components
+        send(__MODULE__, {:button, channel, button.custom_id})
+    end)
+  end
 
   defp answer(event, id) do
     # What Discord gets must be valid JSON.
@@ -60,6 +75,45 @@ defmodule TftTracker.FakeDiscord do
       [] ->
         send(__MODULE__, event)
         {:ok, %{id: id}}
+    end
+  end
+end
+
+defmodule TftTracker.FakeDdragon do
+  @moduledoc "Champion data with one champion, `unit/0`, for `FakeHttp`."
+  alias TftTracker.FakeHttp
+  alias TftTracker.Riot.Assets
+
+  # A 1x1 PNG.
+  @icon Base.decode64!(
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGM44OAAAAMEAUGZwmssAAAAAElFTkSuQmCC"
+        )
+
+  @doc "A version of its own, so no test sees the data another one cached."
+  def use! do
+    :persistent_term.erase({TftTracker.Riot.TeamPlanner, 19})
+    previous = Assets.version()
+    Assets.put_version("test-#{System.unique_integer([:positive])}")
+    ExUnit.Callbacks.on_exit(fn -> Assets.put_version(previous) end)
+  end
+
+  @doc "A unit as the match API sends it."
+  def unit, do: %{"character_id" => "DA_Jax19", "tier" => 2}
+
+  def respond("/lookups/" <> _),
+    do: FakeHttp.response(200, %{"units" => [%{"apiName" => "DA_Jax19", "code" => "407"}]})
+
+  def respond("/cdn/" <> path) do
+    case Path.basename(path) do
+      "tft-champion.json" ->
+        champion = %{"id" => "DA_Jax19", "name" => "Jax", "tier" => 1}
+
+        FakeHttp.response(200, %{
+          "data" => %{"jax" => Map.put(champion, "image", %{"icon" => "DA_Jax19.png"})}
+        })
+
+      "DA_Jax19.png" ->
+        FakeHttp.response(200, @icon)
     end
   end
 end
@@ -98,7 +152,12 @@ defmodule TftTracker.TestStore do
   end
 end
 
+# On Windows "convert" is a disk tool.
+imagemagick? = match?({:unix, _}, :os.type()) and System.find_executable("convert") != nil
+
 ExUnit.start(
   capture_log: true,
-  exclude: if(System.get_env("REDIS_HOST"), do: [], else: [:redis])
+  exclude:
+    if(System.get_env("REDIS_HOST"), do: [], else: [:redis]) ++
+      if(imagemagick?, do: [], else: [:imagemagick])
 )

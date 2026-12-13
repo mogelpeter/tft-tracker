@@ -121,10 +121,20 @@ defmodule TftTracker.Riot.Client do
   @doc "Version of the static game data, used in image URLs."
   @spec ddragon_version() :: {:ok, String.t()} | {:error, term()}
   def ddragon_version do
-    case Req.get("https://ddragon.leagueoflegends.com/api/versions.json") do
+    case static("https://ddragon.leagueoflegends.com/api/versions.json") do
       {:ok, %{status: 200, body: [latest | _]}} -> {:ok, latest}
       other -> {:error, other}
     end
+  end
+
+  @doc "Static game data: public, without API key or request limit."
+  @spec static(String.t(), keyword()) :: {:ok, Req.Response.t()} | {:error, Exception.t()}
+  def static(url, options \\ []) do
+    [url: url, receive_timeout: 15_000]
+    |> Keyword.merge(options)
+    |> Req.new()
+    |> Req.merge(Application.get_env(:tft_tracker, :req_options, []))
+    |> Req.get()
   end
 
   @doc "An error reason in words, for Discord."

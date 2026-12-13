@@ -192,9 +192,6 @@ defmodule TftTracker.Store do
   def channels(puuid),
     do: puuid |> guilds() |> Enum.map(&"guild:#{&1}:channel") |> read_channels()
 
-  @spec all_channels() :: [integer()]
-  def all_channels, do: read_channels(command(["KEYS", "guild:*:channel"]))
-
   defp read_channels([]), do: []
 
   defp read_channels(keys),

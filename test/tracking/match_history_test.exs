@@ -9,7 +9,7 @@ defmodule TftTracker.Tracking.MatchHistoryTest do
 
   alias TftTracker.Riot.CircuitBreaker
   alias TftTracker.Tracking.MatchHistory
-  alias TftTracker.{FakeDiscord, FakeHttp, Store, TestStore}
+  alias TftTracker.{FakeDdragon, FakeDiscord, FakeHttp, Store, TestStore}
 
   @puuid "history-puuid-0123456789"
 
@@ -38,26 +38,34 @@ defmodule TftTracker.Tracking.MatchHistoryTest do
       response(200, %{
         "info" => %{
           "queueId" => match.queue,
+          "tft_set_number" => 19,
           "game_datetime" => match.ended,
-          "participants" => [%{"puuid" => @puuid, "placement" => match.placement}]
+          "participants" => [
+            %{"puuid" => @puuid, "placement" => match.placement, "units" => match.units}
+          ]
         }
       })
     end
   end
 
   defp respond("/tft/league/v1/by-puuid/" <> _, riot), do: response(200, riot.ranks)
+  defp respond("/cdn/" <> _ = path, _), do: FakeDdragon.respond(path)
+  defp respond("/lookups/" <> _ = path, _), do: FakeDdragon.respond(path)
 
   # Newest first, like Riot.
   defp play(riot, id, placement, opts \\ []) do
     match = %{
       id: id,
       placement: placement,
+      units: Keyword.get(opts, :units, []),
       queue: Keyword.get(opts, :queue, 1100),
       ended: System.os_time(:millisecond) - Keyword.get(opts, :minutes_ago, 1) * 60_000
     }
 
     Agent.update(riot, &%{&1 | matches: [match | &1.matches]})
   end
+
+  defp unrank(riot), do: Agent.update(riot, &%{&1 | ranks: []})
 
   defp broken(riot, ids), do: Agent.update(riot, &%{&1 | broken: ids})
 
@@ -86,6 +94,58 @@ defmodule TftTracker.Tracking.MatchHistoryTest do
     check()
 
     refute_received {:created, _, _, _}
+  end
+
+  @tag :imagemagick
+  test "the post carries the team picture", %{riot: riot} do
+    FakeDdragon.use!()
+    check()
+    play(riot, "EUW1_2", 2, units: [FakeDdragon.unit()])
+    rank(riot, "RANKED_TFT", "GOLD", "IV", 85, 11)
+    check()
+
+    assert_received {:files, 555, ["team.png"]}
+    assert_received {:button, 555, "comp:02407" <> rest}
+    assert rest == String.duplicate("000", 9) <> "TFTSet19"
+    assert_received {:created, 555, _, embed}
+    assert embed.image.url == "attachment://team.png"
+  end
+
+  @tag :imagemagick
+  test "without the right to attach files the result is posted without picture", %{riot: riot} do
+    FakeDdragon.use!()
+    check()
+    play(riot, "EUW1_2", 2, units: [FakeDdragon.unit()])
+    rank(riot, "RANKED_TFT", "GOLD", "IV", 85, 11)
+    FakeDiscord.fail([%{status_code: 403}])
+    check()
+
+    assert_received {:created, 555, _, embed}
+    assert embed.image == nil
+    assert field(embed, "Team").value == "Jax"
+  end
+
+  test "a player without a rank is shown in placements", %{riot: riot} do
+    unrank(riot)
+    check()
+    play(riot, "EUW1_2", 2)
+    check()
+
+    assert_received {:created, 555, _, embed}
+    assert field(embed, "Rank").value =~ "Placements 1/5"
+  end
+
+  test "two games at once do not put a ranked player into placements", %{riot: riot} do
+    check()
+    play(riot, "EUW1_2", 2)
+    play(riot, "EUW1_3", 3)
+    rank(riot, "RANKED_TFT", "GOLD", "IV", 85, 12)
+    check()
+
+    for _ <- 1..2 do
+      assert_received {:created, 555, _, embed}
+      assert field(embed, "Rank") == nil
+    end
   end
 
   test "a finished ranked game is posted once, with the LP change", %{riot: riot} do

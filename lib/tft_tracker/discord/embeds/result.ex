@@ -5,13 +5,16 @@ defmodule TftTracker.Discord.Embeds.Result do
   import TftTracker.Discord.Embeds.Common
 
   alias Nostrum.Struct.Embed
-  alias TftTracker.Riot.{Assets, GameResult, Queue}
+  alias TftTracker.Riot.{Assets, GameResult, Placements, Queue}
 
   @gold 0xFFD700
   @silver 0xC0C0C0
   @bronze 0xCDAA7C
   @green 0x79CE4B
   @default 0xBC3D36
+  @columns 3
+  # Keeps a column free; Discord does not accept empty text.
+  @blank "\u200b"
 
   @doc "`icon_id` is the icon the player had in the game, if known."
   def build(player, %GameResult{} = result, icon_id \\ nil) do
@@ -26,13 +29,7 @@ defmodule TftTracker.Discord.Embeds.Result do
     |> put_url(profile_url(player.platform, name, result.tag || player.tag, set))
     |> put_thumbnail(Assets.icon_url(icon_id || player.icon_id))
     |> put_description(description(name, place, GameResult.top_half?(result)))
-    |> put_field("Queue", Queue.name(result.queue_id), true)
-    |> put_field("Gold remaining", "#{result.gold_left || 0}", true)
-    |> put_field("Rounds survived", "#{result.last_round || 0}", true)
-    |> put_field("Level", "#{result.level || "?"}", true)
-    |> put_damage(result.damage_dealt)
-    |> put_rank(result.rank)
-    |> put_lp_change(result.lp_change)
+    |> put_grid(fields(result))
     |> put_partner(result.partner)
     |> put_timestamp(now())
     |> put_footer("TFT Set #{set}", logo)
@@ -78,24 +75,71 @@ defmodule TftTracker.Discord.Embeds.Result do
   defp color(4, 1100), do: @green
   defp color(_, _), do: @default
 
-  # Riot has been sending 0 for every player since set 19 at the latest.
-  defp put_damage(embed, damage) when damage in [nil, 0], do: embed
-  defp put_damage(embed, damage), do: put_field(embed, "Damage dealt", "#{damage}", true)
-
-  defp put_rank(embed, nil), do: embed
-
-  defp put_rank(embed, rank) do
-    embed
-    |> put_field("Rank", "#{rank_text(rank)} (#{lp(rank)} LP)", true)
-    |> put_field("W/L", "#{rank["wins"] || 0}/#{rank["losses"] || 0}", true)
+  # Short names and values, so nothing wraps next to the thumbnail.
+  defp fields(result) do
+    Enum.filter(
+      [
+        {"Queue", Queue.name(result.queue_id)},
+        {"Level", "#{result.level || "?"}"},
+        {"Gold left", "#{result.gold_left || 0}"},
+        rank(result),
+        lp_change(result.lp_change),
+        record(result.rank),
+        {"Rounds", "#{result.last_round || 0}"},
+        damage(result.damage_dealt)
+      ],
+      & &1
+    )
   end
 
-  defp put_lp_change(embed, nil), do: embed
-  defp put_lp_change(embed, 0), do: put_field(embed, "LP Change", "±0 LP", true)
+  # Discord puts up to three inline fields side by side and spreads a shorter last row over
+  # the whole width. Filling that row keeps the columns below each other.
+  defp put_grid(embed, fields) do
+    missing = rem(@columns - rem(length(fields), @columns), @columns)
 
-  defp put_lp_change(embed, change),
-    do: put_field(embed, "LP Change", "#{if change > 0, do: "+"}#{change} LP", true)
+    Enum.reduce(fields ++ List.duplicate({@blank, @blank}, missing), embed, fn {name, value},
+                                                                               embed ->
+      put_field(embed, name, value, true)
+    end)
+  end
 
+  # Below the grid: a Riot ID does not fit into a column.
   defp put_partner(embed, nil), do: embed
-  defp put_partner(embed, partner), do: put_field(embed, "Partner", partner, true)
+  defp put_partner(embed, partner), do: put_field(embed, "Partner", partner)
+
+  defp rank(%{rank: nil, placements: nil}), do: nil
+
+  defp rank(%{rank: nil, placements: %{played: played}, queue_id: queue}),
+    do: {"Rank", "#{rank_text(nil)}\n#{placements(played, queue)}"}
+
+  # Tier and division on separate lines, so neither wraps.
+  defp rank(%{rank: rank}) do
+    {tier, division} =
+      case String.split(rank_text(rank), " ") do
+        [emoji, tier, division] -> {"#{emoji} #{tier}", "#{division} · "}
+        _ -> {rank_text(rank), ""}
+      end
+
+    {"Rank", "#{tier}\n#{division}#{lp(rank)} LP"}
+  end
+
+  defp placements(nil, _), do: "In placements"
+
+  # The number of placement games is only confirmed for Ranked.
+  defp placements(played, queue) do
+    if queue == Queue.solo(),
+      do: "Placements #{played}/#{Placements.needed()}",
+      else: "Placements: #{played} played"
+  end
+
+  defp record(nil), do: nil
+  defp record(rank), do: {"W/L", "#{rank["wins"] || 0}/#{rank["losses"] || 0}"}
+
+  defp lp_change(nil), do: nil
+  defp lp_change(0), do: {"LP Change", "±0 LP"}
+  defp lp_change(change), do: {"LP Change", "#{if change > 0, do: "+"}#{change} LP"}
+
+  # Riot has been sending 0 for every player since set 19 at the latest.
+  defp damage(damage) when damage in [nil, 0], do: nil
+  defp damage(damage), do: {"Damage", "#{damage}"}
 end
